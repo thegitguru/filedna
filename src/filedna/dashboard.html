@@ -1,0 +1,473 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>FileDNA — File inspector</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0f17;color:#e2e8f0;font:13px/1.4 system-ui,-apple-system,sans-serif}
+header,main{max-width:1320px;margin:auto;padding:10px clamp(10px,3vw,24px)}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{border-bottom:1px solid #1e293b;background:#0f172a}
+b{font-size:17px;letter-spacing:.5px;font-family:ui-monospace,Consolas,monospace;text-transform:uppercase}
+b span{color:#38bdf8}
+small{color:#34d399;background:#064e3b;border:1px solid #065f46;border-radius:4px;padding:2px 8px;font:600 10.5px ui-monospace,Consolas,monospace;letter-spacing:.5px;text-transform:uppercase}
+#home{margin:1.5vh auto;max-width:1200px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;text-align:left;margin-top:12px;align-items:start}
+#sections.cards{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));align-items:start}
+#sections.cards .sectionBody{max-height:300px;overflow:auto}
+#sections.cards .val{white-space:pre;overflow-wrap:normal;overflow-x:auto;padding-bottom:2px}
+*{scrollbar-width:thin;scrollbar-color:#334155 #0b0f17}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#0b0f17}
+::-webkit-scrollbar-thumb{background:#334155;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#38bdf8}
+.card{background:#111827;border:1px solid #1e293b;border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.card h3{margin:0;font:700 13px ui-monospace,Consolas,monospace;color:#38bdf8;text-transform:uppercase;letter-spacing:.5px}
+h1{font-size:clamp(24px,3.5vw,34px);letter-spacing:-.5px;line-height:1.15;margin:8px 0;color:#f8fafc}
+p{color:#94a3b8;margin:4px 0 12px}
+.tag{font:700 10.5px ui-monospace,Consolas,monospace;letter-spacing:2px;color:#38bdf8;text-transform:uppercase}
+#zone{margin:14px 0 12px;background:#111827;border:1.5px dashed #334155;border-radius:6px;padding:22px 14px;box-shadow:0 8px 20px #00000044}
+#zone.over{background:#0f172a;border-color:#38bdf8}
+svg{display:block;margin:0 auto 10px}
+button,input,textarea{border-radius:5px;padding:6px 10px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font:inherit;max-width:100%}
+button,summary{cursor:pointer;font-weight:600}
+button:hover{border-color:#38bdf8;background:#263349}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.blue{background:#0284c7;color:#fff;border-color:#0ea5e9}
+button.blue:hover{background:#0369a1}
+h2{letter-spacing:-.2px;overflow-wrap:anywhere;color:#f1f5f9;font-family:ui-monospace,Consolas,monospace;font-size:17px;margin:8px 0}
+#status{text-align:center;color:#38bdf8;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+details,.box{background:#111827;border:1px solid #1e293b;border-radius:6px;margin:8px 0;padding:10px 14px;overflow:hidden}
+summary{font-size:13px;font-family:ui-monospace,Consolas,monospace;color:#cbd5e1}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;color:#cbd5e1}
+#hex{white-space:pre;background:#06090f;color:#22d3ee;padding:10px 12px;border-radius:5px;border:1px solid #1e293b}
+#offset{width:110px}
+#find{width:100%;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.grid div{border-radius:5px;padding:8px 10px;background:#111827;border:1px solid #1e293b;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+.grid strong{display:block;color:#38bdf8;font-size:15px;margin-top:2px;font-family:ui-monospace,Consolas,monospace}
+#notes{white-space:pre-wrap;color:#e2e8f0}
+#notes:not(:empty){background:#111827;border:1px solid #334155;border-left:3px solid #f59e0b;padding:10px 14px;border-radius:5px}
+footer{text-align:center;color:#64748b;font-size:11.5px;margin:14px 0;font-family:ui-monospace,Consolas,monospace}
+#bars{height:60px;display:flex;align-items:end;gap:1px;margin:10px 0 4px}
+#bars div{background:#0284c7;flex:1}
+#bars div:hover{background:#22d3ee}
+#about{font-size:11.5px;color:#64748b;margin:6px 0}
+input[type=file]{display:none}
+</style>
+<header><b>File<span>DNA</span> // FORENSIC</b></header>
+<style>
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+#toolbar{display:flex;align-items:center;gap:10px;margin:24px 0 14px;flex-wrap:wrap}
+#toolbar button{font-size:12.5px;padding:9px 14px}
+#find{flex:1;min-width:min(100%,260px);margin:0;background:#0f172a}
+#sections details{padding:0;border-radius:8px;margin:12px 0}
+#sections summary{display:flex;align-items:center;gap:12px;list-style:none;padding:14px 18px;font-size:14px}
+#sections summary::-webkit-details-marker{display:none}
+#sections summary:hover,.field:hover{background:#172033}
+#sections summary:after{content:'';margin-left:auto;border:solid #64748b;border-width:0 2px 2px 0;width:6px;height:6px;transform:rotate(45deg)}
+#sections details[open] summary:after{transform:rotate(225deg)}
+.symbol{display:grid;place-items:center;width:32px;height:32px;background:#0f172a;color:#38bdf8;border:1px solid #1e293b;border-radius:6px;flex:none}
+.symbol svg,.copy svg{margin:0}
+.count{font-size:11px;font-weight:600;background:#1e293b;color:#94a3b8;padding:2px 8px;border-radius:4px;font-family:ui-monospace,Consolas,monospace}
+.field{display:grid;grid-template-columns:140px minmax(0,1fr) 32px;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #1e293b;overflow-wrap:anywhere}
+.label{font-size:12.5px;font-weight:600;color:#94a3b8;font-family:ui-monospace,Consolas,monospace}.val{min-width:0;white-space:pre-wrap;unicode-bidi:plaintext;font-weight:500;color:#e2e8f0}
+.mono,.bytes,.offset,.matrix{font:12.5px/1.65 ui-monospace,Consolas,monospace}
+.copy{background:transparent;border-color:transparent;padding:6px;color:#64748b;display:grid;place-items:center;border-radius:6px}
+.copy:hover,.offset:hover{background:#1e293b;color:#38bdf8}
+.bytes{display:flex;flex-wrap:wrap;gap:5px}
+.bytes span{padding:3px 7px;color:#38bdf8;background:#0f172a;border:1px solid #1e293b;border-radius:4px;word-spacing:2px}
+.pill,.offset{display:inline-block;color:#38bdf8;background:#0f172a;border:1px solid #1e293b;font:600 12px ui-monospace,Consolas,monospace;padding:4px 9px;border-radius:4px;max-width:100%}
+.meter{display:inline-block;vertical-align:middle;width:min(150px,45%);height:6px;background:#1e293b;border-radius:4px;overflow:hidden;margin-left:15px}
+.meter i{display:block;height:100%;background:#38bdf8}
+.sectionBody pre{margin:0;border-top:1px solid #1e293b;padding:16px 20px;background:#090d14;color:#cbd5e1}
+.pager,.empty{display:flex;align-items:center;justify-content:center;gap:14px;padding:14px;border-top:1px solid #1e293b;color:#94a3b8;font-size:12.5px}
+.pager button{padding:5px 10px}
+.group{padding:8px 18px;background:#0f172a;color:#38bdf8;font-weight:650;font-size:12.5px;font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.matrix{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;max-width:450px;text-align:center}
+.matrix span{padding:3px;border-radius:4px}
+#toast:not(:empty){position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 20px;border-radius:6px;background:#0f172a;border:1px solid #38bdf8;color:#38bdf8;font-family:ui-monospace,Consolas,monospace;z-index:5}
+@media(max-width:650px){.field{grid-template-columns:minmax(0,1fr) 34px;gap:6px;padding:12px 14px}.field .label{grid-column:1}.field .val{grid-column:1/-1}.field .copy{grid-row:1;grid-column:2}#sections summary{padding:14px;font-size:14px;gap:9px}.group{padding-left:14px}.matrix{font-size:11px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid strong{font-size:16px;overflow-wrap:anywhere}#toolbar #find{flex-basis:100%}}
+</style>
+<main>
+<section id=home><div style="text-align:center"><div class=tag>FILE FORENSICS</div><h1>What’s inside your file?</h1><p>Inspect structure, metadata, readable text and raw bytes.</p></div>
+<div class=cards>
+<div class=card style="grid-column:1/-1;text-align:center">
+<div id=zone style="margin:0"><svg width="64" height="56" viewBox="0 0 96 86" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="48" cy="43" r="42" fill="#0f172a" stroke="none"/><path fill="#111827" d="M28 16H54L68 30V69H28Z"/><path d="M54 16V30H68M37 37H52M37 46H44M37 55H42"/><circle cx="61" cy="55" r="13" fill="#0f172a"/><path d="M71 65L82 76" stroke-width="5"/></svg>
+<h2>Drop a file here</h2><button id=pick class=blue>Choose file</button><input type=file id=file><p style="margin:8px 0 0;font-size:12px">Any file type · Up to 64 MiB</p></div>
+</div>
+<div class=card><h3>Compare Two Files</h3><p style="margin:0;font-size:12px">Inspect byte differences, metadata changes, and finding diffs.</p>
+<div class=row style="gap:6px"><button id=pickA>File A</button><input type=file id=fileA><span id=nameA style="font-size:12px;color:#94a3b8">None</span>
+<button id=pickB>File B</button><input type=file id=fileB><span id=nameB style="font-size:12px;color:#94a3b8">None</span>
+<button id=runCompare class=blue disabled>Compare</button></div><div id=compareOut></div></div>
+<div class=card><h3>Scan Folder</h3><p style="margin:0;font-size:12px">Scan a local folder and view a sortable results table.</p>
+<div class=row style="gap:6px"><input type=text id=folderPath placeholder="C:\path\to\folder" style="flex:1;min-width:160px" aria-label="Folder path"><button id=runScan class=blue>Scan</button></div><div id=scanOut style="overflow:auto"></div></div>
+<div class=card><h3>YARA Rules</h3><p style="margin:0;font-size:12px">Manage custom <code>.yar</code> rules in <code>rules/</code>.</p>
+<div class=row style="gap:6px"><input type=text id=yaraName placeholder="custom.yar" style="flex:1;min-width:120px"><button id=saveYara class=blue>Save</button><button id=loadYara>Refresh</button></div>
+<textarea id=yaraText rows=3 style="width:100%;font:12px monospace" placeholder="rule MyRule { strings: $a = &quot;test&quot; condition: any of them }"></textarea>
+<div id=yaraList style="font-size:12px"></div></div>
+<div class=card><h3>Public Image URL</h3><p style="margin:0;font-size:12px">Connects to source site (sees your IP). Browser-readable only.</p>
+<div class=row style="gap:6px"><input type=url id=fetch placeholder="https://…" style="flex:1;min-width:160px" aria-label="Public image URL"><button id=getURL>Fetch</button></div><div id=candidates></div></div>
+</div>
+<footer>Static file forensics &amp; metadata inspection. No saved history.</footer></section>
+<div role=status id=status></div>
+<section hidden id=report>
+<div class=row><button id=reset>← New file</button><div class=row><a id=vtLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">VirusTotal ↗</a><a id=mbLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">MalwareBazaar ↗</a><button id=saveStix>Export STIX 2.1</button><button id=saveHtml>Export HTML</button><button id=save class=blue>Export JSON</button></div></div>
+<h2 id=name></h2><div class=grid id=stats></div>
+<style>
+#studio{background:#111827;border:1px solid #1e293b;color:#e2e8f0;border-radius:6px;padding:12px 14px;margin:10px 0}#studio button,#studio select{background:#1e293b;font-size:12.5px;color:#e2e8f0;border:1px solid #334155;padding:6px 10px;border-radius:5px}#studio select{max-width:100%}#studio p{color:#94a3b8;margin:6px 0;font-size:12px}#stage{overflow:auto;max-height:320px;background:#06090f;margin:10px 0;border-radius:5px;border:1px solid #1e293b}#stage img{display:block;width:100%;margin:auto;image-rendering:pixelated}#studio input{padding:0;vertical-align:middle;width:100px;accent-color:#38bdf8}#studio label{font-size:12px}#options{margin:8px 0}a{color:#38bdf8}#studio a{color:#38bdf8}#studio [hidden]{display:none}#fetch{margin:auto;max-width:100%;width:390px}#studio summary{font-size:13px}
+</style>
+<section hidden id=studio>
+<div class=row><strong>Photo analysis</strong><select id=mode aria-label="Analysis view">
+<option value=original>Original</option><option value=ela>Error level analysis</option><option value=adjust>Adjust colors</option><option value=hidden>Hidden pixels</option><option value=alpha>Alpha mask</option><option value=raw>Raw RGB</option><option value=managed>ICC to sRGB</option><option value=icc-diff>ICC difference</option><option value=levels>Auto contrast</option><option value=edges>Edges</option><option value=negative>Negative</option><option>Red</option><option>Green</option><option>Blue</option></select><button id=exportView>Save PNG</button></div>
+<div class=row id=options></div>
+<div id=stage><img id=picture alt="Analysis preview" hidden></div>
+<div class=row><button id=toggle>Compare original</button><label>Zoom <input type=range id=zoom min=25 max=800 value=100 step=25></label><button id=actual>1:1 pixels</button><button id=fit>Fit</button></div>
+<p id=hint aria-live=polite></p>
+<p id=qualityInfo></p>
+<div class=row><a href="https://tineye.com/" target=_blank rel=noreferrer>Open TinEye ↗</a><a href="https://lens.google.com/" target=_blank rel=noreferrer>Open Google Lens ↗</a></div>
+<p>External searches open separately. Choose what to share there. No image is sent automatically.</p>
+</section>
+<div id=notes></div><p id=about>Observations are clues, not a malware verdict. Previews may be truncated. The hex viewer covers the entire original file.</p>
+<div class=box><strong>Byte distribution</strong><div id=bars></div><div class=row><code>00</code><code>Log frequency</code><code>FF</code></div></div>
+<div id=toolbar><button id=expand>Expand all</button><button id=jump>View raw bytes ↓</button>
+<input type=search id=find placeholder="Filter report sections by keyword, value or hash" aria-label="Filter report">
+</div><div id=toast role=status></div><p id=none hidden>No matching sections. Try a different keyword.</p><div id=sections class=cards></div>
+<div class=box id=caseBox><strong>Case / Evidence Notes</strong><div class=row style="margin-top:8px"><input id=caseId placeholder="Case ID (e.g. INC-2026-01)" style="width:200px"><input id=caseTags placeholder="Tags (comma-separated)" style="width:220px"><input id=caseNotes placeholder="Analyst notes..." style="flex:1;min-width:200px"></div></div>
+<div class=box id=raw><h2>Raw bytes</h2><div class=row><button id=prev>Previous</button><label>Offset <input id=offset type=number min=0 value=0></label><button id=go>Go</button><button id=next>Next</button><input id=hexSearch placeholder="Find ASCII or hex (e.g. 4D5A)" style="width:210px"><button id=hexFindBtn>Find</button></div><pre id=hex></pre><div id=range></div></div>
+<footer>Reports may contain personal information. Review before sharing.</footer></section></main>
+<script>
+const $=id=>document.getElementById(id)
+let source,data,busy=false,position=0
+const zone=$('zone')
+$('pick').onclick=()=>$('file').click()
+$('file').onchange=e=>inspect(e.target.files[0])
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>e.preventDefault()
+zone.ondragover=e=>{e.preventDefault();zone.classList.add('over')}
+zone.ondragleave=()=>zone.classList.remove('over')
+zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');inspect(e.dataTransfer.files[0])}
+function el(p,t,v){let a=document.createElement(t);a.textContent=v;p.append(a);return a}
+async function inspect(f,info){
+if(!f||busy)return
+$('file').value=''
+if(f.size>67108864){$('status').textContent='Choose a file up to 64 MiB.';return}
+busy=true;$('pick').disabled=true;$('pick').textContent='Analyzing…';$('status').textContent='Reading local file…'
+try{
+let res=await fetch('/api',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Name':encodeURIComponent(f.name),'Content-Type':'application/octet-stream'},body:f})
+let r=await res.json();if(!res.ok)throw Error(r.error)
+if(info)r['Service information']=info;else r.Overview.browser_modified_utc=new Date(f.lastModified).toISOString()
+r.Overview.browser_mime=f.type||'Unknown'
+source=f;data=r;render();$('status').textContent='';$('home').hidden=true;$('report').hidden=false;window.scrollTo(0,0)
+}catch(e){$('status').textContent='Analysis failed. '+e.message}
+finally{busy=false;$('pick').disabled=false;$('pick').textContent='Choose file'}}
+function render(){ setup()
+$('name').textContent=source.name
+if(data.Hashes?.sha256){$('vtLink').href='https://www.virustotal.com/gui/file/'+data.Hashes.sha256;$('mbLink').href='https://bazaar.abuse.ch/browse.php?search=sha256:'+data.Hashes.sha256}
+let o=data.Overview
+for(let [k,v] of Object.entries({'Detected type':o.detected,'Bytes':o.bytes.toLocaleString(),'Entropy / 8':o.entropy,'Strings shown':data.Strings.length}))el(el($('stats'),'div',k),'strong',v)
+$('notes').innerHTML=''
+let sum=data.Summary||{overall_risk:'none',counts:{high:0,medium:0,low:0},items:data.Observations||[]}
+let hdr=document.createElement('div');hdr.style.cssText='font-weight:700;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'
+hdr.textContent='Summary: '+String(sum.overall_risk||'none').toUpperCase()+' risk (High: '+(sum.counts?.high||0)+', Medium: '+(sum.counts?.medium||0)+', Low: '+(sum.counts?.low||0)+')'
+$('notes').append(hdr)
+for(let item of (data.Observations||[])){
+let row=document.createElement('div');row.style.cssText='margin:6px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap'
+let sev=typeof item==='string'?'low':(item.severity||'low')
+let badge=document.createElement('span');badge.textContent=sev.toUpperCase()
+badge.style.cssText='font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;color:#fff;background:'+(sev==='high'?'#b91c1c':sev==='medium'?'#d97706':'#2563eb')
+let txt=document.createElement('span');txt.textContent=typeof item==='string'?item:(item.title+': '+item.reason)
+row.append(badge,txt);$('notes').append(row)
+}
+if(data['Extracted segments']&&data['Extracted segments'].length){
+let exBox=document.createElement('div');exBox.style.cssText='margin-top:10px;padding-top:8px;border-top:1px solid #ead8a8'
+exBox.innerHTML='<strong>Safe downloads (never opened or run):</strong> '
+for(let seg of data['Extracted segments']){
+let b=document.createElement('button');b.textContent='Download '+seg.filename+' ('+seg.size+' B)';b.style.cssText='margin:4px 6px 0 0;padding:5px 10px;font-size:12px'
+b.onclick=async()=>{let res=await fetch('/api/extract',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Offset':String(seg.offset),'X-Size':String(seg.size),'X-Download-Name':encodeURIComponent(seg.filename)},body:source});let blob=await res.blob();let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=seg.filename;a.click()}
+let j=document.createElement('button');j.textContent='Jump to 0x'+seg.offset.toString(16);j.style.cssText='margin:4px 6px 0 0;padding:5px 10px;font-size:12px'
+j.onclick=()=>{$('offset').value=seg.offset;page(seg.offset);$('raw').scrollIntoView({behavior:'smooth'})}
+exBox.append(b,j)
+}
+$('notes').append(exBox)
+}
+let counts=Object.entries(data['Byte frequencies']).sort(([a],[b])=>parseInt(a,16)-parseInt(b,16))
+let max=Math.max(1,...counts.map(x=>x[1]))
+for(let [k,v] of counts){let bar=el($('bars'),'div','');bar.style.height=100*Math.log1p(v)/Math.log1p(max)+'%';bar.title=k+' · '+v}
+buildSections()
+page(0)}
+const labels={filename:'File name',detected:'Detected format',bytes:'File size',entropy:'Entropy',distinct_bytes:'Distinct byte values',first_bytes:'First 32 bytes',last_bytes:'Last 32 bytes',browser_modified_utc:'Last modified (UTC)',browser_mime:'Browser MIME type',sha1:'SHA-1',sha256:'SHA-256',sha512:'SHA-512',md5:'MD5',blake2b:'BLAKE2b',urls:'URLs',ipv4:'IPv4 addresses',emails:'Email addresses'}
+const pretty=k=>Object.hasOwn(labels,k)?labels[k]:k.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())
+const icons={Overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',Hashes:'M10 3L6 21M18 3l-4 18M4 8h17M3 16h17',Observations:'M12 3L2 21H22ZM12 9v5m0 3v.1',Strings:'M4 5h16M12 5v15M8 20h8',Indicators:'M2 12h5l3-8 4 16 3-8h5',copy:'M9 9h12v12H9z M15 6V3H3v12h3'}
+function icon(node,key){
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','18');svg.setAttribute('height','18');svg.setAttribute('aria-hidden','true')
+let p=document.createElementNS(svg.namespaceURI,'path')
+p.setAttribute('d',icons[key]||'M4 3h16v18H4z M8 8h8M8 12h8M8 16h5')
+p.setAttribute('stroke','currentColor');p.setAttribute('fill','none');p.setAttribute('stroke-width','1.8');p.setAttribute('stroke-linejoin','round');svg.append(p);node.append(svg)}
+function make(node,tag,cls,text=''){let n=el(node,tag,text);n.className=cls;return n}
+let feedback
+function copyButton(parent,label,value){
+let b=make(parent,'button','copy');b.title='Copy '+label;b.setAttribute('aria-label',b.title);icon(b,'copy')
+b.onclick=async()=>{try{await navigator.clipboard.writeText(String(value));$('toast').textContent='Copied '+label}
+catch{$('toast').textContent='Copy unavailable. Select the text manually.'}
+clearTimeout(feedback);feedback=setTimeout(()=>$('toast').textContent='',1800)}}
+function field(box,k,value,section){
+let row=make(box,'div','field'),label=section==='Byte frequencies'?'0x'+k:pretty(k)
+make(row,'div','label',label)
+let cell=make(row,'div','val'),raw=Array.isArray(value)?value.join(', '):String(value??'')
+if(k==='first_bytes'||k==='last_bytes'){
+cell.classList.add('bytes')
+let arr=raw.split(' ');for(let i=0;i<arr.length;i+=8)make(cell,'span','',arr.slice(i,i+8).join(' ').toUpperCase())
+}else if(k==='entropy'||k==='distinct_bytes'){
+let cap=k==='entropy'?8:256;cell.textContent=value+' / '+cap
+make(make(cell,'span','meter'),'i','').style.width=value*100/cap+'%'
+}else if(k==='browser_modified_utc'){cell.textContent=raw.replace('T',' · ').replace('Z',' UTC')}
+else if(k==='bytes'&&typeof value==='number'){cell.textContent=value.toLocaleString('en-US')+' bytes'+(value>=1024?'  ('+(value/1024).toFixed(2)+' KiB)':'')}
+else if(['detected','browser_mime'].includes(k)){make(cell,'span','pill',raw)}
+else if(section==='JPEG compression'&&Array.isArray(value)&&value.length===64){
+let grid=make(cell,'div','matrix');for(let n of value)make(grid,'span','',n).style.background='rgba(37,99,235,'+(.04+.3*n/Math.max(...value))+')'}
+else{cell.textContent=raw||'—';if(section==='Hashes'||/sha|crc|hash/i.test(k))cell.classList.add('mono')}
+copyButton(row,label,raw)}
+function fields(box,obj,section){
+let pairs=Object.entries(obj)
+if(section==='Byte frequencies')pairs.sort(([a],[b])=>parseInt(a,16)-parseInt(b,16))
+for(let [k,v] of pairs){
+if(v&&typeof v==='object'&&(!Array.isArray(v)||v.some(x=>typeof x==='object')||section==='Indicators')){
+make(box,'div','group',pretty(k));fields(box,v,section)
+}else field(box,k,v,section)}}
+function draw(box,key,value,query){
+box.replaceChildren()
+if(typeof value==='string'){el(box,'pre',value||'No text available');return}
+if(!Object.keys(value).length){make(box,'div','empty',key==='Observations'?'No observations flagged by these checks.':key==='Indicators'?'No matching URLs, email addresses or IPv4 addresses.':'No entries');return}
+if(!Array.isArray(value)){fields(box,value,key);return}
+let rows=query&&!key.toLowerCase().includes(query)?value.filter(x=>JSON.stringify(x).toLowerCase().includes(query)):value
+let start=0,size=key==='Archive inventory'?10:40
+function update(){
+box.replaceChildren()
+for(let v of rows.slice(start,start+size)){
+if(key==='Strings'){
+let row=make(box,'div','field'),left=make(row,'div','label'),offset=make(left,'button','offset','0x'+v[0].toString(16).padStart(8,'0'))
+offset.title='Jump to byte '+v[0];offset.onclick=()=>{page(v[0]);$('raw').scrollIntoView()}
+make(left,'div','',v[1]);make(row,'div','val mono',v[2]);copyButton(row,'string',v[2])
+}else if(v&&typeof v==='object'){make(box,'div','group',v.name||'Entry');fields(box,v,key)}
+else field(box,'Value',v,key)}
+if(rows.length>size){
+let pager=make(box,'div','pager'),back=el(pager,'button','Previous')
+el(pager,'span',(start+1)+'–'+Math.min(start+size,rows.length)+' of '+rows.length)
+let next=el(pager,'button','Next')
+back.disabled=start===0;next.disabled=start+size>=rows.length
+for(let [b,delta] of [[back,-size],[next,size]])b.onclick=()=>{start+=delta;update();box.parentNode.scrollIntoView()}}
+}
+update()}
+const cards=[]
+function buildSections(){
+for(let [key,val] of Object.entries(data)){
+let box=el($('sections'),'details',''),head=el(box,'summary','')
+icon(make(head,'span','symbol'),key);el(head,'span',key)
+if(typeof val==='object')make(head,'span','count',Object.keys(val).length.toLocaleString())
+let body=make(box,'div','sectionBody')
+let item={box,key,val,body,index:(key+' '+JSON.stringify(val)+' '+(typeof val==='object'?Object.keys(val).map(pretty).join(' '):'')).toLowerCase()}
+cards.push(item)
+box.ontoggle=()=>{if(box.open&&!body.childElementCount)draw(body,key,val,'')}
+box.open=['Overview','Observations','Summary','Hashes','Text preview'].includes(key)
+if(box.open)draw(body,key,val,'')
+}}
+let debounce
+$('find').oninput=()=>{clearTimeout(debounce);debounce=setTimeout(()=>{
+let q=$('find').value.toLowerCase().trim(),found=0
+for(let c of cards){
+if(q&&c.saved===undefined)c.saved=c.box.open
+c.box.hidden=!c.index.includes(q)
+if(!c.box.hidden){found++;c.box.open=q?true:(c.saved??c.box.open)
+if(c.box.open)draw(c.body,c.key,c.val,q);else c.body.replaceChildren()}
+if(!q)delete c.saved}
+$('none').hidden=found>0
+$('expand').textContent=q?'Collapse all':'Expand all'
+},160)}
+$('expand').onclick=()=>{let open=$('expand').textContent==='Expand all';for(let c of cards)if(!c.box.hidden)c.box.open=open;$('expand').textContent=open?'Collapse all':'Expand all'}
+$('jump').onclick=()=>$('raw').scrollIntoView()
+async function page(n){
+let f=source
+position=Math.max(0,Math.min(Math.trunc(n)||0,f.size-1));let start=position
+let buf=new Uint8Array(await f.slice(start,start+512).arrayBuffer())
+if(source!==f||position!==start)return
+let lines=[]
+for(let i=0;i<buf.length;i+=16){let a=[...buf.slice(i,i+16)]
+lines.push((i+start).toString(16).padStart(8,'0')+'   '+a.map(v=>v.toString(16).padStart(2,'0')).join(' ').padEnd(48)+'  '+a.map(v=>v>=32&&v<127?String.fromCharCode(v):'.').join(''))}
+$('offset').value=start;$('hex').textContent=lines.join('\n')||'Empty file';$('hex').scrollTop=0
+$('prev').disabled=!start;$('next').disabled=start+512>=f.size
+$('range').textContent=f.size?'Bytes '+(start+1)+'–'+(start+buf.length)+' of '+f.size:'0 bytes'}
+$('go').onclick=()=>page(+$('offset').value)
+$('prev').onclick=()=>page(position-512);$('next').onclick=()=>page(position+512)
+$('reset').onclick=()=>location.reload()
+$('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='FileDNA-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+let ticket=0,previewURL,viewTimer,comparing=false
+function setup(){
+$('studio').hidden=!data['Photo digest']
+if($('studio').hidden)return
+let j=data['JPEG compression']?.quality
+$('qualityInfo').textContent=j?.nearest_quality?'JPEG quality estimate '+j.nearest_quality+'/100 · '+(j.absolute_table_error?'Approximate table match':'Matching reference tables')+'. This does not establish authenticity.':''
+for(let o of $('mode').options)o.disabled=(['managed','icc-diff'].includes(o.value)&&!data['ICC profile'])||(['hidden','alpha'].includes(o.value)&&!data.Transparency&&!(o.value==='hidden'&&data['JPEG compression']))
+changeMode()
+}
+function changeMode(){
+comparing=false;$('toggle').textContent='Compare original'
+$('options').replaceChildren()
+let controls={ela:[['quality',1,100,90],['gain',1,100,16]],adjust:[['hue',-180,180,0],['saturation',0,300,100],['value',0,300,100]]}
+for(let [key,min,max,value] of controls[$('mode').value]||[]){
+let l=el($('options'),'label',key+' '),input=el(l,'input',''),v=el(l,'span',' '+value)
+Object.assign(input,{type:'range',min,max,value,name:key})
+input.oninput=()=>{v.textContent=' '+input.value;clearTimeout(viewTimer);viewTimer=setTimeout(photoView,350)}
+}
+photoView()}
+async function photoView(){
+clearTimeout(viewTimer)
+let t=++ticket,mode=comparing?'original':$('mode').value
+let q={mode}
+for(let f of $('options').querySelectorAll('input'))q[f.name]=+f.value
+$('hint').textContent='Preparing view…';$('exportView').disabled=true
+try{
+if(q.mode==='managed'||q.mode==='icc-diff'){
+let strip=document.createElement('div');strip.style.cssText='display:flex;gap:10px;flex-wrap:wrap;width:100%'
+for(let [lbl,md] of [['No profile (raw)','raw'],['ICC to sRGB','managed'],['ICC difference','icc-diff']]){
+let card=document.createElement('div');card.style.cssText='background:#0b0f17;border:1px solid #334155;border-radius:5px;padding:6px;text-align:center;font-size:11px;color:#94a3b8'
+let im=document.createElement('img');im.style.cssText='height:90px;width:auto;display:block;margin:0 auto 4px;image-rendering:pixelated'
+fetch('/api',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Photo':JSON.stringify({mode:md})},body:source}).then(r=>r.blob()).then(b=>{im.src=URL.createObjectURL(b)})
+card.append(im,document.createTextNode(lbl));strip.append(card)
+}
+$('options').replaceChildren(strip)
+}
+let res=await fetch('/api',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Photo':JSON.stringify(q)},body:source})
+if(!res.ok)throw Error((await res.json()).error)
+let blob=await res.blob()
+if(ticket!==t)return
+if(previewURL)URL.revokeObjectURL(previewURL)
+previewURL=URL.createObjectURL(blob);$('picture').src=previewURL;$('picture').hidden=false
+$('hint').textContent=res.headers.get('X-Note');$('exportView').disabled=false
+$('exportView').onclick=()=>{let a=document.createElement('a');a.download='FileDNA-'+mode+'.png';a.href=previewURL;a.click()}
+}catch(e){if(ticket===t){$('hint').textContent=e.message;$('picture').hidden=true}}
+}
+$('mode').onchange=changeMode
+$('toggle').onclick=()=>{comparing=!comparing;$('toggle').textContent=comparing?'Return to analysis':'Compare original';photoView()}
+$('zoom').oninput=()=>$('picture').style.width=$('zoom').value+'%'
+$('actual').onclick=()=>$('picture').style.width='auto'
+$('fit').onclick=()=>{$('zoom').value=100;$('zoom').oninput()}
+$('getURL').onclick=async()=>{
+if(busy)return
+let file,info
+try{
+let u=new URL($('fetch').value)
+if(u.protocol!=='https:'||u.username||u.password)throw Error('Use a public HTTPS URL.')
+busy=true;$('pick').disabled=true;$('status').textContent='Fetching remote source…'
+let response=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)}).catch(()=>null)
+if(!response||!response.ok){
+response=await fetch('/api/fetch-url',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({url:u.href})})
+if(!response.ok)throw Error('HTTP '+response.status)
+}
+let reader=response.body.getReader(),chunks=[],n=0
+while(true){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>67108864){await reader.cancel();throw Error('Over 64 MiB')}chunks.push(value)}
+let type=response.headers.get('content-type')||''
+info={host:new URL(response.url).hostname,status:response.status,redirected:response.redirected,headers:Object.fromEntries(response.headers)}
+if(type.includes('text/html')){
+let html=await new Blob(chunks).text(),urls=[]
+for(let tag of html.match(/<(?:meta|img)\s[^>]{1,4096}>/gi)||[]){
+let isMeta=/^<meta/i.test(tag)
+if(isMeta&&!/og:image|twitter:image/i.test(tag))continue
+let m=tag.match(isMeta?/\scontent=["']([^"']+)["']/i:/\ssrc=["']([^"']+)["']/i)
+if(!m)continue
+try{let candidate=new URL(m[1].replaceAll('&amp;','&'),response.url);if(candidate.protocol==='https:')urls.push(candidate.href)}catch{}
+if(urls.length>=30)break}
+let box=$('candidates');box.replaceChildren()
+for(let url of new Set(urls)){let b=el(box,'button',new URL(url).hostname+' · '+new URL(url).pathname.slice(-38));b.onclick=()=>{$('fetch').value=url;$('getURL').click()}}
+$('status').textContent=urls.length?'Select an image to request from the source.':'No image links detected. Try a direct image URL.'
+return}
+file=new File(chunks,new URL(response.url).pathname.split('/').pop()||'download',{type})
+}catch(e){$('status').textContent=e.message+' · If the host blocks browser access, save the file and upload it locally.'}
+finally{busy=false;$('pick').disabled=false}
+if(file)inspect(file,info)}
+
+$('saveStix').onclick=()=>{
+if(!data)return
+let objs=[],sha=data.Hashes?.sha256
+if(sha)objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),name:'File: '+(source?.name||'unknown'),pattern:"[file:hashes.'SHA-256' = '"+sha+"']",pattern_type:'stix'})
+for(let u of (data.Indicators?.urls||[]).slice(0,25))objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),pattern:"[url:value = '"+u+"']",pattern_type:'stix'})
+for(let ip of (data.Indicators?.ipv4||[]).slice(0,25))objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),pattern:"[ipv4-addr:value = '"+ip+"']",pattern_type:'stix'})
+let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'bundle',id:'bundle--'+crypto.randomUUID(),objects:objs},null,2)],{type:'application/json'}));a.download=(source?.name||'filedna')+'-stix21.json';a.click()
+}
+$('saveHtml').onclick=async()=>{
+if(!data)return
+data['Case notes']={case_id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value}
+let res=await fetch('/api/export-html',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify(data)})
+if(!res.ok)return
+let blob=await res.blob(),a=document.createElement('a')
+a.href=URL.createObjectURL(blob);a.download=(source?.name||'filedna')+'-report.html';a.click()
+}
+
+let cmpA=null,cmpB=null
+$('pickA').onclick=()=>$('fileA').click()
+$('pickB').onclick=()=>$('fileB').click()
+$('fileA').onchange=e=>{cmpA=e.target.files[0]||null;$('nameA').textContent=cmpA?cmpA.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
+$('fileB').onchange=e=>{cmpB=e.target.files[0]||null;$('nameB').textContent=cmpB?cmpB.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
+const toB64=f=>new Promise((res,rej)=>{let fr=new FileReader();fr.onload=()=>res(fr.result.split(',')[1]);fr.onerror=rej;fr.readAsDataURL(f)})
+$('runCompare').onclick=async()=>{
+if(!cmpA||!cmpB)return
+$('compareOut').textContent='Comparing…'
+try{
+let [b64_a,b64_b]=await Promise.all([toB64(cmpA),toB64(cmpB)])
+let res=await fetch('/api/compare',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name_a:cmpA.name,b64_a,name_b:cmpB.name,b64_b})})
+let d=await res.json();if(!res.ok)throw Error(d.error)
+let h='<p><strong>Identical:</strong> '+(d.byte_diff.identical?'Yes':'No')+' &bull; <strong>Differing bytes:</strong> '+d.byte_diff.total_differing_bytes+' &bull; <strong>Size delta:</strong> '+d.byte_diff.size_delta+' B</p>'
+if(d.metadata_diff.length){h+='<h4>Metadata differences</h4><ul>'+d.metadata_diff.map(m=>'<li><code>'+m.field+'</code>: '+m.a+' vs '+m.b+'</li>').join('')+'</ul>'}
+if(d.byte_diff.first_differences.length){h+='<h4>First differing byte offsets</h4><pre>'+d.byte_diff.first_differences.slice(0,20).map(x=>'0x'+x.offset.toString(16)+': '+x.a+' != '+x.b).join('\n')+'</pre>'}
+$('compareOut').innerHTML=h
+}catch(e){$('compareOut').textContent='Compare failed: '+e.message}
+}
+
+let scanData=[],scanSort={key:'filename',asc:true}
+function renderScanTable(){
+let rows=[...scanData].sort((a,b)=>{
+let va=a[scanSort.key],vb=b[scanSort.key]
+return (va<vb?-1:va>vb?1:0)*(scanSort.asc?1:-1)
+})
+let ths=[['filename','File'],['detected','Type'],['bytes','Bytes'],['entropy','Entropy'],['overall_risk','Risk'],['findings_count','Findings']]
+let h='<div class=row style="margin:6px 0"><button id=scanCsv>Export CSV</button><button id=scanHtml>Export HTML</button></div><table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><thead><tr>'+ths.map(([k,l])=>'<th data-k="'+k+'" style="cursor:pointer;border-bottom:1px solid #d4dce8;padding:6px;text-align:left">'+l+(scanSort.key===k?(scanSort.asc?' ▲':' ▼'):'')+'</th>').join('')+'</tr></thead><tbody>'
+for(let r of rows){h+='<tr><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.relpath+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.detected+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.bytes+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.entropy+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.overall_risk.toUpperCase()+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.findings_count+'</td></tr>'}
+h+='</tbody></table>'
+$('scanOut').innerHTML=h
+$('scanOut').querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{let k=th.dataset.k;scanSort={key:k,asc:scanSort.key===k?!scanSort.asc:true};renderScanTable()})
+$('scanCsv').onclick=()=>{let csv='file,type,bytes,entropy,risk,findings\n'+rows.map(r=>[r.relpath,r.detected,r.bytes,r.entropy,r.overall_risk,r.findings_count].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='filedna-scan.csv';a.click()}
+$('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+$('scanOut').querySelector('table').outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
+}
+$('runScan').onclick=async()=>{
+let p=$('folderPath').value.trim();if(!p)return
+$('scanOut').textContent='Scanning folder…'
+try{
+let res=await fetch('/api/scan-folder',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({path:p})})
+let d=await res.json();if(!res.ok)throw Error(d.error)
+scanData=d.files||[];renderScanTable()
+}catch(e){$('scanOut').textContent='Scan failed: '+e.message}
+}
+async function refreshYara(){
+let res=await fetch('/api/rules');if(!res.ok)return
+let d=await res.json();$('yaraList').innerHTML=(d.rules||[]).map(r=>'<div><strong>'+r.name+'</strong></div>').join('')||'No rules found.'
+}
+$('loadYara').onclick=refreshYara
+$('saveYara').onclick=async()=>{
+let name=$('yaraName').value.trim()||'custom.yar',content=$('yaraText').value
+let res=await fetch('/api/rules',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name,content})})
+if(res.ok)refreshYara()
+}
+$('hexFindBtn').onclick=async()=>{
+if(!source)return
+let q=$('hexSearch').value.trim();if(!q)return
+let buf=new Uint8Array(await source.arrayBuffer()),needle
+if(/^[0-9a-fA-F\s]+$/.test(q)&&q.replace(/\s+/g,'').length>=2&&q.replace(/\s+/g,'').length%2===0){
+let h=q.replace(/\s+/g,'');needle=new Uint8Array(h.match(/.{2}/g).map(x=>parseInt(x,16)))
+}else{needle=new TextEncoder().encode(q)}
+let start=Math.max(0,parseInt($('offset').value||'0',10)+1),hit=-1
+for(let i=start;i<=buf.length-needle.length;i++){
+let ok=true;for(let j=0;j<needle.length;j++){if(buf[i+j]!==needle[j]){ok=false;break}}
+if(ok){hit=i;break}
+}
+if(hit>=0){$('offset').value=hit;page(hit);$('toast').textContent='Found at 0x'+hit.toString(16)}
+else{$('toast').textContent='Pattern not found from current offset'}
+}
+</script></html>

@@ -1,0 +1,12 @@
+# Core decoders (images & PDF)
+Pillow>=10
+pypdf>=5
+
+# Extended forensic packages
+pefile>=2023.2.7
+oletools>=0.60
+yara-python>=4.3
+c2pa-python>=0.5
+dpkt>=1.9
+pyelftools>=0.30
+capstone>=5.0

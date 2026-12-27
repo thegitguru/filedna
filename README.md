@@ -6,8 +6,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
-[![Deploy: Vercel](https://img.shields.io/badge/Deploy-Vercel-brightgreen.svg)](vercel.json)
-[![GitHub: filedna](https://img.shields.io/badge/GitHub-filedna-blue.svg)](https://github.com/thegitguru/filedna)
+
+[GitHub Repository](https://github.com/thegitguru/filedna) &bull; [Vercel Config](vercel.json)
 
 *Inspect file structure, metadata, readable strings, raw bytes, archives, executables, and image forensics locally or via Vercel — without executing untrusted files.*
 

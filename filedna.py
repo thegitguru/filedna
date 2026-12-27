@@ -126,9 +126,19 @@ def main(argv=None):
     p_cmp.add_argument("--json", action="store_true", help="Output JSON")
 
     sub.add_parser("update-rules", help="Download starter community YARA rules into rules/")
+    p_ph = sub.add_parser("photo", help="Render a forensic photo view (ela, noise, clone, bitplane, ghost, etc.)")
+    p_ph.add_argument("image", help="Path to image file")
+    p_ph.add_argument("--mode", default="ela", help="Photo analysis mode")
+    p_ph.add_argument("-o", "--output", default="out.png", help="Output PNG path")
     sub.add_parser("dashboard", help="Launch the web dashboard (default)")
 
     args = parser.parse_args(argv)
+    if args.cmd == "photo":
+        from src.filedna import photo
+        png, note = photo.view(Path(args.image).read_bytes(), args.mode)
+        Path(args.output).write_bytes(png)
+        print(f"Saved {args.output} ({note})")
+        return 0
     if args.cmd == "update-rules":
         import urllib.request
         rules_dir = Path(__file__).with_name("rules")

@@ -15,8 +15,10 @@ from checks import (
     SUSPICIOUS,
     build_summary,
     check_filename,
+    check_hash_blocklist,
     deobfuscate_payloads,
     detect_c2pa,
+    detect_parasitic_attachments,
     detect_xor_pe,
     entropy,
     extract_iocs,
@@ -557,6 +559,24 @@ def details(data, kind, r, findings):
                 r.setdefault("EXIF", {}).update({ExifTags.TAGS.get(k, str(k)): str(v)[:2048] for k, v in group.items()})
             if 34853 in tags:
                 r["GPS"] = {ExifTags.GPSTAGS.get(k, str(k)): str(v) for k, v in tags.get_ifd(34853).items()}
+            if im.format == "JPEG" and hasattr(im, "applist"):
+                for marker, payload in im.applist:
+                    if marker == "APP1" and b"\xff\xd8\xff" in payload:
+                        t_start = payload.find(b"\xff\xd8\xff")
+                        try:
+                            with Image.open(io.BytesIO(payload[t_start:])) as thumb:
+                                tw, th = thumb.size
+                                r["EXIF thumbnail"] = {"width": tw, "height": th}
+                                if tw and th and im.width and im.height:
+                                    if abs((tw / th) - (im.width / im.height)) > 0.15:
+                                        findings.append(make_finding(
+                                            "medium",
+                                            "EXIF thumbnail aspect-ratio mismatch",
+                                            f"Embedded EXIF thumbnail ({tw}x{th}) aspect ratio differs from main image ({im.width}x{im.height}).",
+                                        ))
+                        except Exception:
+                            pass
+                        break
     elif kind == "MP4/MOV/HEIC media":
         r["Media container"] = inspect_mp4(data)
     elif data[8:12] == b"WAVE":
@@ -629,7 +649,7 @@ def _decoder_worker(data, kind, queue, mem_limit_mb=512):
                 f"Format decoder stopped early: {str(exc)[:200]}.",
             ))
 
-        if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
+        if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"P6", b"P3", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
             try:
                 import photo
                 r.update(photo.describe(data))
@@ -718,6 +738,12 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
         "Hashes": {**hashes(data, ("sha256", "sha512", "sha1", "md5", "blake2b")), "fuzzy": fuzzy_hash(data)},
         "Indicators": extract_iocs(data, 100),
     }
+    if check_hash_blocklist(r["Hashes"]["sha256"]):
+        findings.append(make_finding(
+            "high",
+            "Prohibited hash blocklist match",
+            "File SHA-256 matched an entry in the local prohibited-content blocklist.",
+        ))
     if c2pa:
         r["Content Credentials (C2PA)"] = c2pa
     if yara_matches:
@@ -726,6 +752,14 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
     carvable = find_carvable_segments(data, kind)
     if carvable:
         r["Extracted segments"] = carvable
+        parasitic = detect_parasitic_attachments(data, kind, carvable)
+        if parasitic:
+            r["Parasitic attachments"] = parasitic
+            findings.append(make_finding(
+                "high",
+                "Parasitic attachment detected",
+                f"Detected {len(parasitic)} parasitic/polyglot payload(s) attached to {kind} (e.g. {parasitic[0]['payload_type']} at offset {parasitic[0]['offset']}).",
+            ))
 
     decoded = deobfuscate_payloads(data)
     if decoded:
@@ -756,7 +790,7 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             findings.append(make_finding("low", "Optional decoder unavailable", f"Optional decoder unavailable: {exc}."))
         except Exception as exc:
             findings.append(make_finding("low", "Partial decoding", f"Partial decoding: {str(exc)[:300]}"))
-        if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
+        if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"P6", b"P3", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
             try:
                 import photo
                 r.update(photo.describe(data))
@@ -800,8 +834,37 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
     mitre = map_mitre_attack(findings, data)
     if mitre:
         r["MITRE ATT&CK"] = mitre
+    if "Image" in r:
+        r["Metadata summary"] = summarize_metadata(r, kind)
     r["Summary"] = build_summary(findings)
     return r
+
+
+def summarize_metadata(report, kind):
+    """Expert-system summary of key image metadata clues (camera, software, GPS, stripped EXIF)."""
+    clues = []
+    exif = report.get("EXIF", {})
+    img = report.get("Image", {})
+    info = img.get("metadata", {})
+    make = exif.get("Make", "")
+    model = exif.get("Model", "")
+    if make or model:
+        clues.append(f"Camera: {(make + ' ' + model).strip()}")
+    sw = exif.get("Software") or info.get("Software") or info.get("software")
+    if sw:
+        clues.append(f"Software footprint: {sw}")
+    if "GPS" in report and report["GPS"]:
+        clues.append("GPS location tags are present.")
+    if kind == "JPEG image" and not exif:
+        clues.append("EXIF metadata is absent (stripped or re-encoded).")
+    c2pa = report.get("Content Credentials (C2PA)", {})
+    c2pa_text = json.dumps(c2pa).lower() if c2pa else ""
+    ai_hits = [k for k in ("ai_generated", "trainedalgorithmicmedia", "claude", "anthropic", "openai", "dall-e", "midjourney", "stable diffusion", "firefly", "gemini", "imagen") if k in c2pa_text or (sw and k in str(sw).lower())]
+    if ai_hits:
+        clues.append(f"AI label: AI-related metadata detected ({', '.join(ai_hits)}).")
+    if not clues:
+        clues.append("No camera, software, or GPS metadata found.")
+    return clues
 
 
 def export_stix_bundle(report):
@@ -948,6 +1011,13 @@ def export_html_report(report):
         for k, v in report.get("Hashes", {}).items()
     )
 
+    case_info = report.get("Case notes", {})
+    case_html = ""
+    if any(case_info.values()):
+        case_html = f"<p><strong>Case ID:</strong> {esc(str(case_info.get('case_id', '')))} &bull; <strong>Tags:</strong> {esc(str(case_info.get('tags', '')))}<br><strong>Analyst Notes:</strong> {esc(str(case_info.get('notes', '')))}</p>"
+    meta_sum = report.get("Metadata summary", [])
+    meta_html = ("<h2>Metadata Summary</h2><ul>" + "".join(f"<li>{esc(str(c))}</li>" for c in meta_sum) + "</ul>") if meta_sum else ""
+
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>FileDNA Report - {esc(str(ov.get('filename', 'file')))}</title>
@@ -962,6 +1032,7 @@ th{{background:#f5f5f5}}
 @media print{{body{{margin:0}}}}
 </style></head><body>
 <h1>FileDNA Inspection Report</h1>
+{case_html}
 <p><strong>File:</strong> {esc(str(ov.get('filename', '')))} &bull;
 <strong>Type:</strong> {esc(str(ov.get('detected', '')))} &bull;
 <strong>Size:</strong> {ov.get('bytes', 0):,} bytes &bull;
@@ -970,6 +1041,7 @@ th{{background:#f5f5f5}}
 <p>High: {counts.get('high', 0)} &bull; Medium: {counts.get('medium', 0)} &bull; Low: {counts.get('low', 0)}</p>
 <table><thead><tr><th>Severity</th><th>Finding</th><th>Explanation</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="3">No findings reported.</td></tr>'}</tbody></table>
+{meta_html}
 <h2>Hashes</h2>
 <table><tbody>{hash_rows}</tbody></table>
 </body></html>"""

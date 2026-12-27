@@ -106,6 +106,32 @@ def describe(data):
     return r
 
 
+def decode_stereogram(rgb):
+    """Auto-detect autostereogram repeat period and reconstruct a contrast-stretched disparity map."""
+    gray = rgb.convert('L')
+    w, h = gray.size
+    if w < 40:
+        return gray, 0
+    min_p = max(16, w // 20)
+    max_p = min(w // 2, 260)
+    best_p, best_score = min_p, float('inf')
+    # Sample middle strip for fast autocorrelation
+    strip = gray.crop((0, h // 4, w, max(h // 4 + 1, (3 * h) // 4)))
+    sw, sh = strip.size
+    for p in range(min_p, max_p + 1, 2):
+        left = strip.crop((0, 0, sw - p, sh))
+        right = strip.crop((p, 0, sw, sh))
+        diff = ImageChops.difference(left, right)
+        hist = diff.histogram()
+        score = sum(i * c for i, c in enumerate(hist)) / max((sw - p) * sh, 1)
+        if score < best_score:
+            best_score, best_p = score, p
+    left = gray.crop((0, 0, w - best_p, h))
+    right = gray.crop((best_p, 0, w, h))
+    disparity = ImageChops.difference(left, right)
+    return ImageOps.autocontrast(disparity), best_p
+
+
 def view(data,mode,quality=90,gain=16,hue=0,saturation=100,value=100):
     im=load(data)
     orientation=im.getexif().get(274,1)
@@ -157,6 +183,60 @@ def view(data,mode,quality=90,gain=16,hue=0,saturation=100,value=100):
     elif mode=='negative':
         result=ImageOps.invert(rgb)
         note='Inverted RGB channels.'
+    elif mode=='noise':
+        blurred=rgb.filter(ImageFilter.MedianFilter(3))
+        result=ImageChops.difference(rgb,blurred).point(lambda i:min(255,i*8))
+        note='Median-filter noise residual (8×). Inconsistent noise can indicate splicing.'
+    elif mode=='gradient':
+        result=rgb.convert('L').filter(ImageFilter.EMBOSS)
+        note='Luminance gradient / lighting-direction relief.'
+    elif mode=='bitplane':
+        result=rgb.point(lambda i:(i&1)*255)
+        note='LSB (bit-0) plane amplified. Uniform noise vs structured patterns can reveal steganography.'
+    elif mode=='ghost':
+        buf=BytesIO()
+        rgb.save(buf,'JPEG',quality=75)
+        buf.seek(0)
+        recomp=Image.open(buf).convert('RGB')
+        result=ImageChops.difference(rgb,recomp).point(lambda i:min(255,i*12))
+        note='JPEG Ghost (recompressed at Q75, 12× difference) to highlight double-compressed regions.'
+    elif mode=='clone':
+        from PIL import ImageDraw
+        blk=16
+        w,h=rgb.size
+        gray=rgb.convert('L')
+        seen={}
+        out=rgb.copy()
+        draw=ImageDraw.Draw(out)
+        hits=0
+        for y in range(0,h-blk+1,blk):
+            for x in range(0,w-blk+1,blk):
+                patch=gray.crop((x,y,x+blk,y+blk)).resize((4,4)).tobytes()
+                if patch in seen:
+                    px,py=seen[patch]
+                    if abs(px-x)>blk*2 or abs(py-y)>blk*2:
+                        draw.rectangle([px,py,px+blk,py+blk],outline=(239,68,68),width=2)
+                        draw.rectangle([x,y,x+blk,y+blk],outline=(239,68,68),width=2)
+                        hits+=1
+                else:
+                    seen[patch]=(x,y)
+        result=out
+        note=f'Copy-move / clone block check ({hits} matching non-adjacent 16×16 block pair(s)).'
+    elif mode=='stereogram':
+        result, period = decode_stereogram(rgb)
+        note=f'Stereogram disparity map (detected repeat period: {period} px).'
+    elif mode=='histogram':
+        from PIL import ImageDraw
+        hist_img = Image.new('RGB', (512, 200), (11, 15, 23))
+        draw = ImageDraw.Draw(hist_img)
+        r_h, g_h, b_h = rgb.getchannel('R').histogram(), rgb.getchannel('G').histogram(), rgb.getchannel('B').histogram()
+        mx = max(max(r_h), max(g_h), max(b_h), 1)
+        for x in range(256):
+            for ch, col in ((r_h, (239, 68, 68)), (g_h, (52, 211, 153)), (b_h, (56, 189, 248))):
+                h_bar = int(ch[x] * 180 / mx)
+                draw.line([(x * 2, 190), (x * 2, 190 - h_bar)], fill=col, width=1)
+        result = hist_img
+        note = 'RGB channel intensity histogram (0-255).'
     elif mode in ('Red','Green','Blue'):
         result=rgb.getchannel(mode[0])
         note=mode+' channel intensity.'

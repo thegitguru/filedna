@@ -11,6 +11,8 @@ SIGNATURES = [
     (b"GIF87a", 0, "GIF image", {".gif"}),
     (b"GIF89a", 0, "GIF image", {".gif"}),
     (b"BM", 0, "BMP image", {".bmp", ".dib"}),
+    (b"P6", 0, "PPM image", {".ppm", ".pnm"}),
+    (b"P3", 0, "PPM image", {".ppm", ".pnm"}),
     (b"II*\x00", 0, "TIFF image", {".tif", ".tiff"}),
     (b"MM\x00*", 0, "TIFF image", {".tif", ".tiff"}),
     (b"%PDF-", 0, "PDF document", {".pdf"}),
@@ -514,6 +516,37 @@ def map_mitre_attack(findings, data):
         techniques.append({"id": "T1083", "name": "File and Directory Discovery / Traversal"})
     return techniques
 
+
+def detect_parasitic_attachments(data, ftype, carvable=None):
+    """Detect parasitic/polyglot payloads appended after EOF or embedded inside host files."""
+    if carvable is None:
+        carvable = find_carvable_segments(data, ftype)
+    attachments = []
+    for seg in carvable:
+        attachments.append({
+            "kind": "appended" if seg["id"].startswith("appended_") else "embedded",
+            "offset": seg["offset"],
+            "size": seg["size"],
+            "payload_type": seg["type"],
+            "sha256": seg["sha256"],
+            "filename": seg["filename"],
+            "reason": seg["reason"],
+        })
+    return attachments
+
+
+def check_hash_blocklist(sha256, blocklist_path=None):
+    """Check a SHA-256 hash against an optional local blocklist_sha256.txt file."""
+    path = Path(blocklist_path) if blocklist_path else Path(__file__).resolve().parent.parent.parent / "rules" / "blocklist_sha256.txt"
+    if not path.is_file() or not sha256:
+        return False
+    target = sha256.lower()
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        h = line.strip().split()[0].lower() if line.strip() else ""
+        if h == target:
+            return True
+    return False
+
     # Standalone long Base64 strings
     for m in re.finditer(rb"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])", data):
         if len(decoded) >= limit:
@@ -568,3 +601,34 @@ def map_mitre_attack(findings, data):
     if "path traversal" in titles:
         techniques.append({"id": "T1083", "name": "File and Directory Discovery / Traversal"})
     return techniques
+
+
+def detect_parasitic_attachments(data, ftype, carvable=None):
+    """Detect parasitic/polyglot payloads appended after EOF or embedded inside host files."""
+    if carvable is None:
+        carvable = find_carvable_segments(data, ftype)
+    attachments = []
+    for seg in carvable:
+        attachments.append({
+            "kind": "appended" if seg["id"].startswith("appended_") else "embedded",
+            "offset": seg["offset"],
+            "size": seg["size"],
+            "payload_type": seg["type"],
+            "sha256": seg["sha256"],
+            "filename": seg["filename"],
+            "reason": seg["reason"],
+        })
+    return attachments
+
+
+def check_hash_blocklist(sha256, blocklist_path=None):
+    """Check a SHA-256 hash against an optional local blocklist_sha256.txt file."""
+    path = Path(blocklist_path) if blocklist_path else Path(__file__).resolve().parent.parent.parent / "rules" / "blocklist_sha256.txt"
+    if not path.is_file() or not sha256:
+        return False
+    target = sha256.lower()
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        h = line.strip().split()[0].lower() if line.strip() else ""
+        if h == target:
+            return True
+    return False

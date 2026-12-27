@@ -58,3 +58,9 @@ python filedna.py baseline <folder> -o baseline.json
 python filedna.py verify <folder> baseline.json
 python filedna.py update-rules
 ```
+
+---
+
+## Acceptable Use Policy
+
+FileDNA permits all file types for legitimate forensic, security, and research analysis **with the strict exception of child pornography (CSAM) and child erotica**, both of which are illegal under Federal law and strictly prohibited. Operators may place a local `blocklist_sha256.txt` file in `rules/` to flag known prohibited SHA-256 hashes.

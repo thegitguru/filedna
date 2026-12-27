@@ -5,9 +5,9 @@
 **Open-Source Static File Forensics, Malware Triage & Image Analysis Workbench**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Vercel Ready](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel)](vercel.json)
-[![GitHub](https://img.shields.io/badge/GitHub-thegitguru%2Ffiledna-181717?logo=github)](https://github.com/thegitguru/filedna)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
+[![Deploy: Vercel](https://img.shields.io/badge/Deploy-Vercel-brightgreen.svg)](vercel.json)
+[![GitHub: filedna](https://img.shields.io/badge/GitHub-filedna-blue.svg)](https://github.com/thegitguru/filedna)
 
 *Inspect file structure, metadata, readable strings, raw bytes, archives, executables, and image forensics locally or via Vercel — without executing untrusted files.*
 

@@ -556,7 +556,12 @@ def details(data, kind, r, findings):
             }
             tags = im.getexif()
             for group in [tags, tags.get_ifd(34665) if 34665 in tags else {}]:
-                r.setdefault("EXIF", {}).update({ExifTags.TAGS.get(k, str(k)): str(v)[:2048] for k, v in group.items()})
+                for k, v in group.items():
+                    if isinstance(v, bytes):
+                        v_str = v.decode("ascii") if all(32 <= b < 127 for b in v) else f"<binary {len(v)} bytes>"
+                    else:
+                        v_str = str(v)[:2048]
+                    r.setdefault("EXIF", {})[ExifTags.TAGS.get(k, str(k))] = v_str
             if 34853 in tags:
                 r["GPS"] = {ExifTags.GPSTAGS.get(k, str(k)): str(v) for k, v in tags.get_ifd(34853).items()}
             if im.format == "JPEG" and hasattr(im, "applist"):

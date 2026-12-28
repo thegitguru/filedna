@@ -129,7 +129,8 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=box><strong>Byte distribution</strong><div id=bars></div><div class=row><code>00</code><code>Log frequency</code><code>FF</code></div></div>
 <div id=toolbar><button id=expand>Expand all</button><button id=jump>View raw bytes ↓</button>
 <input type=search id=find placeholder="Filter report sections by keyword, value or hash" aria-label="Filter report">
-</div><div id=toast role=status></div><p id=none hidden>No matching sections. Try a different keyword.</p><div id=sections class=cards></div>
+<input type=text id=rxTest placeholder="Live regex test (e.g. https?://\S+)" style="width:220px"><button id=rxBtn>Test regex</button>
+</div><div id=rxOut style="font:12px monospace;color:#38bdf8;margin-bottom:8px"></div><div id=toast role=status></div><p id=none hidden>No matching sections. Try a different keyword.</p><div id=sections class=cards></div>
 <div class=box id=caseBox><strong>Case / Evidence Notes</strong><div class=row style="margin-top:8px"><input id=caseId placeholder="Case ID (e.g. INC-2026-01)" style="width:200px"><input id=caseTags placeholder="Tags (comma-separated)" style="width:220px"><input id=caseNotes placeholder="Analyst notes..." style="flex:1;min-width:200px"></div></div>
 <div class=box id=raw><h2>Raw bytes</h2><div class=row><button id=prev>Previous</button><label>Offset <input id=offset type=number min=0 value=0></label><button id=go>Go</button><button id=next>Next</button><input id=hexSearch placeholder="Find ASCII or hex (e.g. 4D5A)" style="width:210px"><button id=hexFindBtn>Find</button></div><pre id=hex></pre><div id=range></div></div>
 <footer>Reports may contain personal information. Review before sharing.</footer></section></main>
@@ -469,5 +470,14 @@ if(ok){hit=i;break}
 }
 if(hit>=0){$('offset').value=hit;page(hit);$('toast').textContent='Found at 0x'+hit.toString(16)}
 else{$('toast').textContent='Pattern not found from current offset'}
+}
+$('rxBtn').onclick=async()=>{
+if(!source)return
+let pat=$('rxTest').value;if(!pat){$('rxOut').textContent='';return}
+try{
+let rx=new RegExp(pat,'g'),txt=new TextDecoder('latin1').decode(await source.arrayBuffer()),hits=[]
+for(let m of txt.matchAll(rx)){hits.push('0x'+m.index.toString(16)+': '+m[0].slice(0,80));if(hits.length>=10)break}
+$('rxOut').textContent=hits.length?hits.join(' | '):'No regex matches.'
+}catch(e){$('rxOut').textContent='Invalid regex: '+e.message}
 }
 </script></html>

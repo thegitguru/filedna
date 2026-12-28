@@ -36,6 +36,8 @@ SIGNATURES = [
     (b"\x0a\x0d\x0d\x0a", 0, "PCAPNG capture", {".pcapng"}),
     (b"ElfFile\x00", 0, "Windows Event Log (EVTX)", {".evtx"}),
     (b"regf", 0, "Windows Registry Hive", {".dat", ".hiv"}),
+    (b"\x4c\x00\x00\x00\x01\x14\x02\x00", 0, "Windows Shortcut (LNK)", {".lnk"}),
+    (b"\x00\x00\x01\x00", 0, "ICO icon", {".ico"}),
 ]
 
 PATTERNS = {
@@ -140,6 +142,55 @@ def has_double_extension(filename):
     parts = Path(filename).name.lower().split(".")
     if len(parts) < 3:
         return False
+
+
+def scan_secrets(data):
+    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
+    patterns = (
+        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
+        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    )
+    hits = []
+    sample = data[:524288]
+    for label, rx in patterns:
+        m = rx.search(sample)
+        if m:
+            val = m.group(0).decode("ascii", "replace")
+            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
+    return hits
+
+
+def favicon_hash(data):
+    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
+    import base64
+    b64 = base64.encodebytes(data)
+    length = len(b64)
+    h = 0
+    c1, c2 = 0xCC9E2D51, 0x1B873593
+    for i in range(0, length - (length % 4), 4):
+        k = int.from_bytes(b64[i:i + 4], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    tail = length % 4
+    if tail:
+        k = int.from_bytes(b64[length - tail:], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+    h ^= length
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 0x100000000 if h >= 0x80000000 else h
     last_ext = "." + parts[-1]
     prev_ext = "." + parts[-2]
     return last_ext in EXECUTABLE_EXTS and prev_ext in DECOY_EXTS
@@ -540,12 +591,110 @@ def check_hash_blocklist(sha256, blocklist_path=None):
     path = Path(blocklist_path) if blocklist_path else Path(__file__).resolve().parent.parent.parent / "rules" / "blocklist_sha256.txt"
     if not path.is_file() or not sha256:
         return False
+
+
+def scan_secrets(data):
+    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
+    patterns = (
+        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
+        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    )
+    hits = []
+    sample = data[:524288]
+    for label, rx in patterns:
+        m = rx.search(sample)
+        if m:
+            val = m.group(0).decode("ascii", "replace")
+            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
+    return hits
+
+
+def favicon_hash(data):
+    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
+    import base64
+    b64 = base64.encodebytes(data)
+    length = len(b64)
+    h = 0
+    c1, c2 = 0xCC9E2D51, 0x1B873593
+    for i in range(0, length - (length % 4), 4):
+        k = int.from_bytes(b64[i:i + 4], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    tail = length % 4
+    if tail:
+        k = int.from_bytes(b64[length - tail:], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+    h ^= length
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 0x100000000 if h >= 0x80000000 else h
     target = sha256.lower()
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         h = line.strip().split()[0].lower() if line.strip() else ""
         if h == target:
             return True
     return False
+
+
+def scan_secrets(data):
+    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
+    patterns = (
+        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
+        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    )
+    hits = []
+    sample = data[:524288]
+    for label, rx in patterns:
+        m = rx.search(sample)
+        if m:
+            val = m.group(0).decode("ascii", "replace")
+            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
+    return hits
+
+
+def favicon_hash(data):
+    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
+    import base64
+    b64 = base64.encodebytes(data)
+    length = len(b64)
+    h = 0
+    c1, c2 = 0xCC9E2D51, 0x1B873593
+    for i in range(0, length - (length % 4), 4):
+        k = int.from_bytes(b64[i:i + 4], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    tail = length % 4
+    if tail:
+        k = int.from_bytes(b64[length - tail:], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+    h ^= length
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 0x100000000 if h >= 0x80000000 else h
 
     # Standalone long Base64 strings
     for m in re.finditer(rb"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])", data):
@@ -626,9 +775,107 @@ def check_hash_blocklist(sha256, blocklist_path=None):
     path = Path(blocklist_path) if blocklist_path else Path(__file__).resolve().parent.parent.parent / "rules" / "blocklist_sha256.txt"
     if not path.is_file() or not sha256:
         return False
+
+
+def scan_secrets(data):
+    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
+    patterns = (
+        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
+        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    )
+    hits = []
+    sample = data[:524288]
+    for label, rx in patterns:
+        m = rx.search(sample)
+        if m:
+            val = m.group(0).decode("ascii", "replace")
+            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
+    return hits
+
+
+def favicon_hash(data):
+    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
+    import base64
+    b64 = base64.encodebytes(data)
+    length = len(b64)
+    h = 0
+    c1, c2 = 0xCC9E2D51, 0x1B873593
+    for i in range(0, length - (length % 4), 4):
+        k = int.from_bytes(b64[i:i + 4], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    tail = length % 4
+    if tail:
+        k = int.from_bytes(b64[length - tail:], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+    h ^= length
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 0x100000000 if h >= 0x80000000 else h
     target = sha256.lower()
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         h = line.strip().split()[0].lower() if line.strip() else ""
         if h == target:
             return True
     return False
+
+
+def scan_secrets(data):
+    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
+    patterns = (
+        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
+        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    )
+    hits = []
+    sample = data[:524288]
+    for label, rx in patterns:
+        m = rx.search(sample)
+        if m:
+            val = m.group(0).decode("ascii", "replace")
+            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
+    return hits
+
+
+def favicon_hash(data):
+    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
+    import base64
+    b64 = base64.encodebytes(data)
+    length = len(b64)
+    h = 0
+    c1, c2 = 0xCC9E2D51, 0x1B873593
+    for i in range(0, length - (length % 4), 4):
+        k = int.from_bytes(b64[i:i + 4], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    tail = length % 4
+    if tail:
+        k = int.from_bytes(b64[length - tail:], "little")
+        k = (k * c1) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        k = (k * c2) & 0xFFFFFFFF
+        h ^= k
+    h ^= length
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    h ^= h >> 16
+    return h - 0x100000000 if h >= 0x80000000 else h

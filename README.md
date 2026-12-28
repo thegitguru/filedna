@@ -19,10 +19,10 @@
 
 | Category | Capabilities |
 | :--- | :--- |
-| **File & Archive Security** | Magic-byte identification (`PE`, `ELF`, `Mach-O`, `PNG`, `JPEG`, `BMP`, `TIFF`, `GIF`, `PPM`, `WebM/MKV`, `MP4`, `PDF`, `SQLite`, `EVTX`, `Registry`, `PCAP`), parasitic/polyglot attachment detection, path traversal, zip bombs, encrypted entries, executables in archives, double extensions, XOR-encoded PE stubs |
-| **Image & Media Forensics** | Error Level Analysis (`ELA`), Noise Residual, Luminance Gradient, Clone / Copy-Move, Bit-Plane (`LSB`), JPEG Ghost (`Q75`), Stereogram Decoder, RGB Histogram Analysis, Hidden Pixels, Color Adjustment, Edge Detection, Channel views, `ICC+` side-by-side strip, EXIF/GPS & thumbnail mismatch check, Metadata Summary & AI-origin label, C2PA Content Credentials, MP4/MOV `ftyp`/`mvhd` |
-| **Documents & Binaries** | Office `.rels` external links & remote templates, VBA macro detection, PDF `/JavaScript` & `/EmbeddedFiles`, PE imports, per-section entropy & Authenticode signature presence, `.eml` headers & attachments, SQLite table browser |
-| **Threat Intel & DFIR** | YARA rules (`yara-python` + built-in fallback), MITRE ATT&CK technique mapping, STIX 2.1 IOC export, printable executive HTML & JSON reports, side-by-side file diff, folder triage, optional local AV (`Windows Defender` / `ClamAV`) |
+| **File & Archive Security** | Magic-byte identification (`PE`, `ELF`, `Mach-O`, `LNK`, `ICO`, `PNG`, `JPEG`, `BMP`, `TIFF`, `GIF`, `PPM`, `WebM/MKV`, `MP4`, `PDF`, `SQLite`, `EVTX`, `Registry`, `PCAP`), parasitic/polyglot attachment detection, path traversal, zip bombs, encrypted entries, executables in archives, double extensions, XOR-encoded PE stubs, secret/credential scanner |
+| **Image & Media Forensics** | Error Level Analysis (`ELA`), Noise Residual, Luminance Gradient, Clone / Copy-Move, Bit-Plane (`LSB`), JPEG Ghost (`Q75`), Stereogram Decoder, RGB Histogram Analysis, Hidden Pixels, Color Adjustment, Edge Detection, Channel views, `ICC+` side-by-side strip, EXIF/GPS & thumbnail mismatch check, Metadata Summary & AI-origin label, C2PA Content Credentials, QR/Barcode decoder, Audio `.wav` LSB check, MP4/MOV `ftyp`/`mvhd`, ICO Favicon MurmurHash3 |
+| **Documents & Binaries** | Office `.rels` external links & remote templates, VBA macro detection, SVG active-script scanner, PDF `/JavaScript` & `/EmbeddedFiles`, PE imports, packers/compilers (`UPX`, `.NET`, `Go`, `Rust`, `PyInstaller`), per-section entropy & Authenticode signature presence, PEM certificate viewer, `.eml` headers & attachments, SQLite table browser |
+| **Threat Intel & DFIR** | YARA rules (`yara-python` + built-in fallback), live regex tester, 64-bucket sliding-window entropy profile, MITRE ATT&CK technique mapping, STIX 2.1 IOC export, printable executive HTML & JSON reports, side-by-side file diff, folder triage, optional local AV (`Windows Defender` / `ClamAV`) |
 
 ---
 

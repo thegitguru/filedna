@@ -22,6 +22,7 @@ from checks import (
     detect_xor_pe,
     entropy,
     extract_iocs,
+    favicon_hash,
     find_carvable_segments,
     fuzzy_hash,
     fuzzy_similarity,
@@ -32,6 +33,7 @@ from checks import (
     make_finding,
     map_mitre_attack,
     run_yara,
+    scan_secrets,
     structure_checks,
 )
 
@@ -154,11 +156,25 @@ def inspect_pe(data, findings=None):
                 "No Authenticode digital signature table was found in the PE security directory.",
             ))
 
+        packers = []
+        sec_names = {s["name"] for s in sections_detail}
+        if "UPX0" in sec_names or "UPX1" in sec_names or b"UPX!" in data[:4096]:
+            packers.append("UPX")
+        if b"BSJB" in data:
+            packers.append(".NET CLR")
+        if b"Go build" in data or b"runtime.main" in data:
+            packers.append("Go")
+        if b"rustc/" in data:
+            packers.append("Rust")
+        if b"PyInstaller" in data or b"MEI\x0c\x0b\x0a\x0b\x0e" in data:
+            packers.append("PyInstaller")
+
         return {
             "architecture": arch,
             "sections": num_sections,
             "compile_time": built,
             "signed": signed,
+            "packers_or_compilers": packers,
             "certificate_info": _parse_win_cert(data, sec_rva, sec_size) if signed else None,
             "sections_detail": sections_detail,
             "imports": imports,
@@ -320,6 +336,16 @@ def inspect_pcap(data, kind):
     except Exception:
         pass
     return info
+
+
+def inspect_lnk(data, findings):
+    """Extract target/UNC paths and command-line arguments from Windows .lnk shortcuts."""
+    ascii_paths = [m.group(0).decode("ascii", "replace") for m in re.finditer(rb"(?:[A-Za-z]:\\|\\\\)[^\x00\r\n]{3,200}", data)]
+    utf16_paths = [m.group(0).decode("utf-16-le", "replace") for m in re.finditer(rb"(?:[A-Za-z]\x00:\x00\\\x00|\\\x00\\\x00)(?:[^\x00]\x00){3,200}", data)]
+    paths = list(dict.fromkeys(ascii_paths + utf16_paths))[:20]
+    if any(p.startswith("\\\\") for p in paths):
+        findings.append(make_finding("high", "LNK references UNC network path", f"Shortcut references remote UNC path: {paths[0]}"))
+    return {"paths": paths}
 
 
 def inspect_ole2(data, findings):
@@ -503,6 +529,8 @@ def details(data, kind, r, findings):
             r["Capabilities (capa)"] = caps
     elif data[:4] in (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"):
         r["Mach-O header"] = inspect_macho(data)
+    elif kind == "Windows Shortcut (LNK)":
+        r["LNK"] = inspect_lnk(data, findings)
     elif kind == "Legacy Office (OLE2)":
         r["OLE2"] = inspect_ole2(data, findings)
     elif kind in ("PCAP capture", "PCAPNG capture"):
@@ -582,16 +610,21 @@ def details(data, kind, r, findings):
                         except Exception:
                             pass
                         break
+    elif kind == "ICO icon":
+        r["Favicon hash (Shodan)"] = favicon_hash(data)
     elif kind == "MP4/MOV/HEIC media":
         r["Media container"] = inspect_mp4(data)
     elif data[8:12] == b"WAVE":
         import wave
         with wave.open(stream) as w:
+            frames = w.readframes(min(w.getnframes(), 65536))
+            lsb_ratio = round(sum(b & 1 for b in frames) / max(len(frames), 1), 4) if frames else 0.5
             r["Audio"] = dict(
                 channels=w.getnchannels(),
                 rate=w.getframerate(),
                 bits=w.getsampwidth() * 8,
                 seconds=w.getnframes() / w.getframerate(),
+                lsb_ones_ratio=lsb_ratio,
             )
     elif kind == "SQLite database" and len(data) >= 100:
         r["Database header"] = dict(
@@ -619,6 +652,17 @@ def details(data, kind, r, findings):
         r["Text preview"] = preview
         if re.match(r"^(?:Return-Path|Delivered-To|Received|From|MIME-Version):", preview):
             r["Email"] = inspect_eml(data, findings)
+        if "<svg" in preview.lower():
+            svg_hits = [k for k in ("<script", "onload=", "onerror=", "xlink:href=\"http") if k in preview.lower()]
+            if svg_hits:
+                findings.append(make_finding("high", "Active script/link in SVG", f"SVG contains potentially active content: {', '.join(svg_hits)}."))
+        secrets_found = scan_secrets(data)
+        if secrets_found:
+            r["Secrets detected"] = secrets_found
+            findings.append(make_finding("high", "Potential secret/credential detected", f"Found {len(secrets_found)} potential secret(s) (e.g. {secrets_found[0]['type']})."))
+        if "-----BEGIN CERTIFICATE-----" in preview:
+            certs = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", preview, re.S)
+            r["Certificate"] = {"pem_blocks": len(certs), "sha256": hashlib.sha256(data).hexdigest()}
     else:
         findings.append(make_finding(
             "low",
@@ -801,6 +845,16 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
                 r.update(photo.describe(data))
             except Exception as exc:
                 findings.append(make_finding("low", "Photo tools unavailable", f"Photo tools unavailable: {str(exc)[:150]}"))
+            try:
+                from PIL import Image as _Im
+                from pyzbar.pyzbar import decode as _qr_decode  # type: ignore
+                qrs = _qr_decode(_Im.open(io.BytesIO(data)))
+                if qrs:
+                    r["QR / Barcodes"] = [{"type": q.type, "data": q.data.decode("utf-8", "replace")[:512]} for q in qrs]
+            except ImportError:
+                pass
+            except Exception:
+                pass
 
     r["Summary"] = build_summary(findings)
 
@@ -820,6 +874,9 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
     strings.append([len(data), "marker", "--- End of File ---"])
     r["Strings"] = sorted(strings)
     r["Byte frequencies"] = {"%02X" % k: counts[k] for k in range(256)}
+    if len(data) >= 64:
+        step = max(1, len(data) // 64)
+        r["Entropy profile"] = [round(entropy(data[i:i + step]), 2) for i in range(0, min(len(data), step * 64), step)]
     tl = build_timeline(r)
     if tl:
         r["Timeline"] = tl

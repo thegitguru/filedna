@@ -7,9 +7,9 @@ _PKG_DIR = str(Path(__file__).resolve().parent / "src" / "filedna")
 if _PKG_DIR not in sys.path:
     sys.path.insert(0, _PKG_DIR)
 
-from src.filedna.checks import entropy, hashes, identify
+from src.filedna.analyzers.checks import entropy, hashes, identify
 from src.filedna.decoders import compare_files, export_html_report, inspect
-from src.filedna.server import launch, server
+from src.filedna.services.server import launch, server
 
 __all__ = [
     "inspect",
@@ -134,7 +134,7 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.cmd == "photo":
-        from src.filedna import photo
+        from src.filedna.imaging import photo
         png, note = photo.view(Path(args.image).read_bytes(), args.mode)
         Path(args.output).write_bytes(png)
         print(f"Saved {args.output} ({note})")

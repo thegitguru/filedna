@@ -11,7 +11,7 @@ if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
 from src.filedna.decoders import compare_files, export_html_report, inspect  # noqa: E402
-from src.filedna.http_common import VERCEL_MAX_UPLOAD, fetch_https, parse_multipart_compare, safe_name, validate_content_length, validate_extraction  # noqa: E402
+from src.filedna.core.http_common import VERCEL_MAX_UPLOAD, fetch_https, parse_multipart_compare, safe_name, validate_content_length, validate_extraction  # noqa: E402
 
 TOKEN = "vercel-filedna"
 PAGE = (
@@ -49,6 +49,12 @@ class handler(BaseHTTPRequestHandler):
             return self.reply((PKG / "manifest.json").read_bytes(), mime="application/json")
         if path == "/sw.js":
             return self.reply((PKG / "sw.js").read_bytes(), mime="application/javascript")
+        if path == "/web/css/styles.css":
+            return self.reply((PKG / "web" / "css" / "styles.css").read_bytes(), mime="text/css")
+        if path == "/web/js/app.js":
+            return self.reply((PKG / "web" / "js" / "app.js").read_bytes(), mime="application/javascript")
+        if path == "/web/workers/search.worker.js":
+            return self.reply((PKG / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
         if path == "/api/rules":
             rules_dir = ROOT / "rules"
             items = []
@@ -112,7 +118,7 @@ class handler(BaseHTTPRequestHandler):
                 fetched, ct = fetch_https(url, max_bytes=VERCEL_MAX_UPLOAD)
                 return self.reply(fetched, mime=ct)
             if "X-Photo" in self.headers:
-                from src.filedna import photo
+                from src.filedna.imaging import photo
                 png, note = photo.view(raw, **json.loads(self.headers["X-Photo"]))
                 return self.reply(png, mime="image/png", extra_headers={"X-Note": note.encode("ascii", "replace").decode()})
             result = inspect(raw, unquote(self.headers.get("X-Name", "file"))[:512], rules_dir=ROOT / "rules", isolate=False)

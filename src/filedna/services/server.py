@@ -11,9 +11,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 try:
-    from .checks import _parse_yara_rules_text
-    from .decoders import compare_files, export_html_report, inspect
-    from .http_common import (
+    from ..analyzers.checks import _parse_yara_rules_text
+    from ..decoders import compare_files, export_html_report, inspect
+    from ..core.http_common import (
         MAX_SCAN_DEPTH,
         MAX_SCAN_FILE_SIZE,
         MAX_SCAN_FILES,
@@ -27,9 +27,9 @@ try:
         validate_extraction,
     )
 except ImportError:
-    from checks import _parse_yara_rules_text
-    from decoders import compare_files, export_html_report, inspect
-    from http_common import (
+    from src.filedna.analyzers.checks import _parse_yara_rules_text
+    from src.filedna.decoders import compare_files, export_html_report, inspect
+    from src.filedna.core.http_common import (
         MAX_SCAN_DEPTH,
         MAX_SCAN_FILE_SIZE,
         MAX_SCAN_FILES,
@@ -95,8 +95,7 @@ def save_yara_rule(rules_dir, name, content):
 def server():
     token = secrets.token_hex(32)
     page = (
-        Path(__file__)
-        .with_name("dashboard.html")
+        (Path(__file__).resolve().parent.parent / "dashboard.html")
         .read_text(encoding="utf8")
         .replace("__TOKEN__", token)
         .replace("__MAX_UPLOAD__", str(MAX_UPLOAD))
@@ -137,6 +136,12 @@ def server():
                 return self.reply(Path(__file__).with_name("manifest.json").read_bytes(), mime="application/json")
             if path == "/sw.js":
                 return self.reply(Path(__file__).with_name("sw.js").read_bytes(), mime="application/javascript")
+            if path == "/web/css/styles.css":
+                return self.reply((Path(__file__).resolve().parent.parent / "web" / "css" / "styles.css").read_bytes(), mime="text/css")
+            if path == "/web/js/app.js":
+                return self.reply((Path(__file__).resolve().parent.parent / "web" / "js" / "app.js").read_bytes(), mime="application/javascript")
+            if path == "/web/workers/search.worker.js":
+                return self.reply((Path(__file__).resolve().parent.parent / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
             if path == "/api/rules":
                 rules_dir = Path(__file__).resolve().parent.parent.parent / "rules"
                 resolved_rules_dir = rules_dir.resolve()
@@ -273,7 +278,10 @@ def server():
                         )
 
                     if "X-Photo" in self.headers:
-                        import photo
+                        try:
+                            from ..imaging import photo
+                        except ImportError:
+                            from src.filedna.imaging import photo
                         png, self.note = photo.view(raw, **json.loads(self.headers["X-Photo"]))
                         return self.reply(png, mime="image/png")
 

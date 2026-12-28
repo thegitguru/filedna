@@ -1,0 +1,3 @@
+FileDNA Sample Artifact
+https://example.com/indicator
+User-Agent: FileDNA/1.0

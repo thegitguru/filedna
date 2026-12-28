@@ -17,7 +17,7 @@ MAX_PDF_EMBEDDED_BYTES = 4 * 1024 ** 2
 _DECODER_WAIT_INTERVAL = 0.1
 
 try:
-    from .checks import (
+    from ..analyzers.checks import (
         EXECUTABLE_EXTS,
         SUSPICIOUS,
         build_summary,
@@ -45,7 +45,7 @@ try:
         structure_checks,
     )
 except ImportError:
-    from checks import (
+    from src.filedna.analyzers.checks import (
     EXECUTABLE_EXTS,
     SUSPICIOUS,
     build_summary,
@@ -853,9 +853,9 @@ def _decoder_worker(data, kind, queue, mem_limit_mb=512):
         if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"P6", b"P3", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
             try:
                 try:
-                    from . import photo
+                    from ..imaging import photo
                 except ImportError:
-                    import photo
+                    from src.filedna.imaging import photo
                 r.update(photo.describe(data))
             except Exception as exc:
                 findings.append(make_finding(
@@ -1148,9 +1148,9 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
         if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"P6", b"P3", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
             try:
                 try:
-                    from . import photo
+                    from ..imaging import photo
                 except ImportError:
-                    import photo
+                    from src.filedna.imaging import photo
                 r.update(photo.describe(data))
             except Exception as exc:
                 findings.append(make_finding("low", "Photo tools unavailable", f"Photo tools unavailable: {str(exc)[:150]}"))
@@ -1190,9 +1190,9 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
     if av_scan:
         try:
             try:
-                from . import av_scanner
+                from ..services import av_scanner
             except ImportError:
-                import av_scanner
+                from src.filedna.services import av_scanner
             av_res = av_scanner.scan_all(data)
             r["Antivirus"] = av_res
             if av_res.get("infected"):

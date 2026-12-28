@@ -3,9 +3,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT))
 
-from filedna.http_common import (
+from src.filedna.core.http_common import (
     MAX_UPLOAD,
     VERCEL_MAX_UPLOAD,
     capabilities,

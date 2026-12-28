@@ -109,7 +109,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <button id=runCompare class=blue disabled>Compare</button></div><div id=compareOut></div></div>
 <div class=card id=scanFolderCard><h3>Scan Folder</h3><p style="margin:0;font-size:12px">Scans are limited to your home directory by default. Configure <code>FILEDNA_SCAN_ROOTS</code> to allow other roots.</p>
 <div class=row style="gap:6px"><input type=text id=folderPath placeholder="C:\path\to\folder" style="flex:1;min-width:160px" aria-label="Folder path"><button id=runScan class=blue>Scan</button></div><div id=scanOut style="overflow:auto"></div></div>
-<div class=card><h3>YARA Rules</h3><p style="margin:0;font-size:12px">Manage custom <code>.yar</code> rules in <code>rules/</code>.</p>
+<div class=card id=yaraCard><h3>YARA Rules</h3><p style="margin:0;font-size:12px">Manage custom <code>.yar</code> rules in <code>rules/</code>.</p>
 <div class=row style="gap:6px"><input type=text id=yaraName placeholder="custom.yar" style="flex:1;min-width:120px"><button id=saveYara class=blue>Save</button><button id=loadYara>Refresh</button></div>
 <textarea id=yaraText rows=3 style="width:100%;font:12px monospace" placeholder="rule MyRule { strings: $a = &quot;test&quot; condition: any of them }"></textarea>
 <div id=yaraList style="font-size:12px"></div></div>
@@ -511,6 +511,7 @@ $('fileA').onchange=e=>{cmpA=e.target.files[0]||null;$('nameA').textContent=cmpA
 $('fileB').onchange=e=>{cmpB=e.target.files[0]||null;$('nameB').textContent=cmpB?cmpB.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
 $('runCompare').onclick=async()=>{
 if(!cmpA||!cmpB)return
+if(cmpA.size+cmpB.size>__MAX_UPLOAD__){$('compareOut').textContent='Combined file size exceeds __MAX_UPLOAD_LABEL__.';return}
 $('compareOut').textContent='Comparing…'
 try{
 let fd=new FormData();fd.append('file_a',cmpA,cmpA.name);fd.append('file_b',cmpB,cmpB.name)
@@ -564,7 +565,7 @@ for(let r of rows){
 $('scanCsv').onclick=()=>{let csv='file,type,bytes,entropy,risk,findings\n'+rows.map(r=>[r.relpath,r.detected,r.bytes,r.entropy,r.overall_risk,r.findings_count].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='filedna-scan.csv';a.click()}
 $('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+table.outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
 }
-if(!__LOCAL_MODE__){$('scanFolderCard').style.display='none';$('yaraName').style.display='none';$('saveYara').style.display='none';$('yaraText').style.display='none'}
+if(!__LOCAL_MODE__){$('scanFolderCard').style.display='none';$('yaraName').style.display='none';$('saveYara').style.display='none';$('yaraText').style.display='none';let yp=$('yaraCard')?.querySelector('p');if(yp)yp.textContent='View built-in .yar rules in rules/ (read-only in hosted mode).'}
 $('runScan').onclick=async()=>{
 if(!__LOCAL_MODE__)return
 let p=$('folderPath').value.trim();if(!p)return
@@ -707,7 +708,7 @@ if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement
 else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('file').click()}
 else if(e.key==='Escape'){if(activeAbort)$('cancelUpload').click();else if($('find')===document.activeElement){$('find').value='';$('find').dispatchEvent(new Event('input'))}}
 });
-if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
+if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js').catch(e=>console.warn('SW registration failed:',e))}
 $('stripMeta').onclick=async()=>{
 if(!source)return
 try{

@@ -35,7 +35,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; connect-src 'self' https:; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; connect-src 'self' https:; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
         )
         if extra_headers:
             for k, v in extra_headers.items():

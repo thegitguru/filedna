@@ -485,10 +485,16 @@ scanData=d.files||[];scanTruncated=Boolean(d.truncated);renderScanTable()
 }catch(e){$('scanOut').textContent='Scan failed: '+e.message}
 }
 async function refreshYara(){
-let res=await fetch('/api/rules');if(!res.ok)return
-let d=await res.json(),list=$('yaraList');list.replaceChildren()
+let list=$('yaraList');
+try{
+let res=await fetch('/api/rules',{headers:{'Accept':'application/json'}});
+if(!res.ok){list.replaceChildren();el(list,'div','Failed to load rules ('+res.status+').');return}
+let ct=res.headers.get('content-type')||'';
+if(!ct.includes('application/json')){list.replaceChildren();el(list,'div','Unexpected response format.');return}
+let d=await res.json();list.replaceChildren()
 if(!(d.rules||[]).length){el(list,'div','No rules found.');return}
 for(let rule of d.rules){let item=el(list,'div','');el(item,'strong',rule.name)}
+}catch(e){list.replaceChildren();el(list,'div','Failed to load rules.')}
 }
 $('loadYara').onclick=refreshYara
 $('saveYara').onclick=async()=>{

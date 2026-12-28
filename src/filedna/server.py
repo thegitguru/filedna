@@ -8,7 +8,7 @@ import tempfile
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 try:
     from .checks import _parse_yara_rules_text
@@ -121,8 +121,9 @@ def server():
         def do_GET(self):
             if self.headers.get("Host") != self.server.host:
                 return self.send_error(404)
-            if self.path == "/api/rules":
-                rules_dir = Path(__file__).with_name("rules")
+            path = urlsplit(self.path).path
+            if path == "/api/rules":
+                rules_dir = Path(__file__).resolve().parent.parent.parent / "rules"
                 resolved_rules_dir = rules_dir.resolve()
                 items = []
                 if rules_dir.is_dir():
@@ -131,7 +132,7 @@ def server():
                             continue
                         items.append({"name": p.name, "content": p.read_text(encoding="utf-8", errors="replace")})
                 return self.reply(json.dumps({"rules": items}).encode())
-            if self.path != "/":
+            if path != "/":
                 return self.send_error(404)
             self.reply(page, mime="text/html")
 
@@ -142,7 +143,8 @@ def server():
                 or self.headers.get("X-FileDNA") != token
             ):
                 return self.send_error(403)
-            if self.path not in ("/api", "/api/extract", "/api/compare", "/api/scan-folder", "/api/export-html", "/api/rules", "/api/fetch-url"):
+            path = urlsplit(self.path).path
+            if path not in ("/api", "/api/extract", "/api/compare", "/api/scan-folder", "/api/export-html", "/api/rules", "/api/fetch-url"):
                 return self.send_error(404)
             try:
                 length = int(self.headers["Content-Length"])
@@ -152,7 +154,7 @@ def server():
                     if len(raw) != length:
                         raise ValueError("Incomplete upload")
 
-                    if self.path == "/api/extract":
+                    if path == "/api/extract":
                         offset = int(self.headers.get("X-Offset", "0"))
                         size = int(self.headers.get("X-Size", str(len(raw) - offset)))
                         validate_extraction(len(raw), offset, size)
@@ -163,7 +165,7 @@ def server():
                             extra_headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
                         )
 
-                    if self.path == "/api/compare":
+                    if path == "/api/compare":
                         payload = json.loads(raw.decode("utf-8"))
                         data_a = base64.b64decode(payload["b64_a"])
                         data_b = base64.b64decode(payload["b64_b"])
@@ -175,7 +177,7 @@ def server():
                         )
                         return self.reply(json.dumps(res).encode())
 
-                    if self.path == "/api/scan-folder":
+                    if path == "/api/scan-folder":
                         payload = json.loads(raw.decode("utf-8"))
                         folder = resolve_scan_folder(payload.get("path"))
                         results = []
@@ -235,9 +237,9 @@ def server():
                         fetched, ct = fetch_https(url)
                         return self.reply(fetched, mime=ct)
 
-                    if self.path == "/api/rules":
+                    if path == "/api/rules":
                         payload = json.loads(raw.decode("utf-8"))
-                        rules_dir = Path(__file__).with_name("rules")
+                        rules_dir = Path(__file__).resolve().parent.parent.parent / "rules"
                         rname = save_yara_rule(
                             rules_dir,
                             payload.get("name", "custom.yar"),

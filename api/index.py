@@ -3,7 +3,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "src" / "filedna"
@@ -36,7 +36,8 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/api/rules":
+        path = urlsplit(self.path).path
+        if path == "/api/rules":
             rules_dir = ROOT / "rules"
             items = []
             if rules_dir.is_dir():
@@ -49,13 +50,14 @@ class handler(BaseHTTPRequestHandler):
         self.reply(PAGE, mime="text/html")
 
     def do_POST(self):
+        path = urlsplit(self.path).path
         try:
             length = int(self.headers.get("Content-Length", "0"))
             validate_content_length(length)
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise ValueError("Incomplete upload")
-            if self.path == "/api/extract":
+            if path == "/api/extract":
                 offset = int(self.headers.get("X-Offset", "0"))
                 size = int(self.headers.get("X-Size", str(len(raw) - offset)))
                 validate_extraction(len(raw), offset, size)
@@ -65,7 +67,7 @@ class handler(BaseHTTPRequestHandler):
                     mime="application/octet-stream",
                     extra_headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
                 )
-            if self.path == "/api/compare":
+            if path == "/api/compare":
                 payload = json.loads(raw.decode("utf-8"))
                 res = compare_files(
                     base64.b64decode(payload["b64_a"]),
@@ -74,14 +76,14 @@ class handler(BaseHTTPRequestHandler):
                     payload.get("name_b", "file_b"),
                 )
                 return self.reply(json.dumps(res).encode())
-            if self.path == "/api/export-html":
+            if path == "/api/export-html":
                 report = json.loads(raw.decode("utf-8"))
                 return self.reply(
                     export_html_report(report).encode("utf-8"),
                     mime="text/html",
                     extra_headers={"Content-Disposition": 'attachment; filename="filedna-report.html"'},
                 )
-            if self.path == "/api/fetch-url":
+            if path == "/api/fetch-url":
                 payload = json.loads(raw.decode("utf-8"))
                 url = payload.get("url", "")
                 fetched, ct = fetch_https(url)

@@ -44,9 +44,38 @@ class TestAvScanner(unittest.TestCase):
             self.assertFalse(res["available"])
 
     def test_scan_defender_clean_and_threat_mocked(self):
+        class _FakeTemp:
+            name = "/mock/tmp.bin"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def write(self, data):
+                return len(data)
+
+        class _FakePath:
+            def __init__(self, *args):
+                pass
+
+            def __truediv__(self, other):
+                return self
+
+            def exists(self):
+                return True
+
+            def unlink(self, missing_ok=True):
+                pass
+
+            def __str__(self):
+                return "/mock/MpCmdRun.exe"
+
         with (
             patch.object(av_scanner.os, "name", "nt"),
-            patch.object(av_scanner.Path, "exists", return_value=True),
+            patch.object(av_scanner, "Path", _FakePath),
+            patch.object(av_scanner.tempfile, "NamedTemporaryFile", return_value=_FakeTemp()),
             patch.object(av_scanner.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="clean", stderr="")),
         ):
             clean = av_scanner.scan_defender(b"benign")
@@ -55,7 +84,8 @@ class TestAvScanner(unittest.TestCase):
 
         with (
             patch.object(av_scanner.os, "name", "nt"),
-            patch.object(av_scanner.Path, "exists", return_value=True),
+            patch.object(av_scanner, "Path", _FakePath),
+            patch.object(av_scanner.tempfile, "NamedTemporaryFile", return_value=_FakeTemp()),
             patch.object(av_scanner.subprocess, "run", return_value=SimpleNamespace(returncode=2, stdout="EICAR", stderr="")),
         ):
             threat = av_scanner.scan_defender(b"test")

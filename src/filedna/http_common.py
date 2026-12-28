@@ -20,6 +20,17 @@ _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _TLS_CONTEXT = ssl.create_default_context()
 
 
+def capabilities(local_mode=True):
+    max_bytes = MAX_UPLOAD if local_mode else VERCEL_MAX_UPLOAD
+    return {
+        "mode": "local" if local_mode else "cloud",
+        "max_upload_bytes": max_bytes,
+        "max_upload_label": f"{max_bytes // (1024 ** 2)} MiB",
+        "folder_scan": bool(local_mode),
+        "yara_write": bool(local_mode),
+    }
+
+
 def parse_multipart_compare(content_type, raw):
     header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
     msg = BytesParser(policy=email_policy).parsebytes(header + raw)

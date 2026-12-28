@@ -98,6 +98,14 @@ The local dashboard limits folder scans to the current user's home directory by 
 
 ---
 
+## File Retention & Processing
+
+- **Stateless processing**: Uploaded files are analyzed in memory and are not stored or logged on the server.
+- **Deployment limits**: Local mode supports uploads up to **64 MiB**; hosted Vercel deployments enforce a **4 MiB** request limit.
+- **In-browser processing**: Compatible image views (channel masks, bit-planes, edges, adjustments, histograms) and chunked hex/regex searches run locally in your browser.
+
+---
+
 ## Acceptable Use Policy
 
 FileDNA permits all file types for legitimate forensic, security, and research analysis **with the strict exception of child pornography (CSAM) and child erotica**, both of which are illegal under Federal law and strictly prohibited. Operators may place a local `blocklist_sha256.txt` file in `rules/` to flag known prohibited SHA-256 hashes.

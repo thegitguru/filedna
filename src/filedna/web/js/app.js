@@ -57,6 +57,15 @@ let row=document.createElement('div');row.className='exec-row'
 let badge=document.createElement('span');badge.className='risk-pill '+riskCls;badge.textContent=statusLabel
 let covBadge=document.createElement('span');covBadge.className='risk-pill '+(covStatus==='Complete'?'risk-none':covStatus==='Failed'?'risk-high':'risk-low');covBadge.textContent='Coverage: '+covStatus
 row.append(badge,covBadge)
+let ai=data['AI details']
+if(ai){
+let aiHit=(ai.indicators&&ai.indicators.length)||ai.c2pa_present
+let aiBadge=document.createElement('span')
+aiBadge.className='risk-pill '+(aiHit?'risk-low':'risk-none')
+aiBadge.textContent=aiHit?('AI metadata: '+(ai.indicators?.length?ai.indicators.join(', '):'C2PA present')):'AI metadata: none found'
+aiBadge.title=ai.note||''
+row.append(aiBadge)
+}
 for(let [lbl,val] of [['Type',o.detected],['Size',o.bytes.toLocaleString()+' B'],['Entropy',o.entropy+'/8'],['High',sum.counts?.high||0],['Medium',sum.counts?.medium||0],['Low',sum.counts?.low||0]]){
 let sp=document.createElement('span');let st=document.createElement('strong');st.textContent=lbl+': ';sp.append(st,document.createTextNode(String(val)));row.append(sp)
 }

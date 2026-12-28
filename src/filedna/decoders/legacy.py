@@ -1226,6 +1226,33 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
         r["MITRE ATT&CK"] = mitre
     if "Image" in r:
         r["Metadata summary"] = summarize_metadata(r, kind)
+
+    # Dedicated AI & Provenance Details (available indicators only; never proof of origin)
+    exif_str = json.dumps(r.get("EXIF", {}), default=str).lower()
+    c2pa_str = json.dumps(c2pa, default=str).lower() if c2pa else ""
+    ai_keywords = (
+        "ai_generated", "trainedalgorithmicmedia", "compositewithtrainedalgorithmicmedia",
+        "claude", "anthropic", "openai", "dall-e", "midjourney",
+        "stable diffusion", "comfyui", "automatic1111", "firefly",
+        "gemini", "imagen", "flux", "sora", "runway",
+    )
+    ai_matches = sorted({
+        k for k in ai_keywords
+        if k in c2pa_str or k in exif_str or (len(data) <= 4 * 1024 * 1024 and k.encode("ascii") in data.lower())
+    })
+    r["AI details"] = {
+        "status": "Indicators detected" if (ai_matches or c2pa) else "No AI-origin metadata detected",
+        "confidence": "Observed" if (ai_matches or c2pa) else "Inconclusive",
+        "c2pa_present": bool(c2pa),
+        "c2pa_signature_verified": False,
+        "indicators": ai_matches,
+        "note": (
+            "Available provenance indicators extracted from file metadata or C2PA markers; cryptographic verification was not performed."
+            if (ai_matches or c2pa)
+            else "No AI-origin or C2PA metadata found. Absence of metadata does not confirm human creation."
+        ),
+    }
+
     r["Summary"] = build_summary(findings)
     return r
 
@@ -1440,6 +1467,18 @@ def export_html_report(report):
         case_html = f"<p><strong>Case ID:</strong> {esc(str(case_info.get('case_id', '')))} &bull; <strong>Tags:</strong> {esc(str(case_info.get('tags', '')))}<br><strong>Analyst Notes:</strong> {esc(str(case_info.get('notes', '')))}</p>"
     meta_sum = report.get("Metadata summary", [])
     meta_html = ("<h2>Metadata Summary</h2><ul>" + "".join(f"<li>{esc(str(c))}</li>" for c in meta_sum) + "</ul>") if meta_sum else ""
+    ai_info = report.get("AI details", {})
+    ai_html = ""
+    if ai_info:
+        ai_inds = ", ".join(esc(str(x)) for x in ai_info.get("indicators", [])) or "None"
+        ai_html = (
+            "<h2>AI &amp; Provenance Details</h2>"
+            f"<p><strong>Status:</strong> {esc(str(ai_info.get('status', 'Unknown')))} "
+            f"({esc(str(ai_info.get('confidence', 'Inconclusive')))}) &bull; "
+            f"<strong>C2PA Present:</strong> {esc('Yes' if ai_info.get('c2pa_present') else 'No')} &bull; "
+            f"<strong>Indicators:</strong> {ai_inds}<br>"
+            f"<em>{esc(str(ai_info.get('note', '')))}</em></p>"
+        )
 
     try:
         from .. import __version__ as filedna_version
@@ -1495,6 +1534,7 @@ code{{word-break:break-all;font-family:"JetBrains Mono",ui-monospace,Consolas,mo
 <table><thead><tr><th>Severity</th><th>Finding</th><th>Explanation</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="3">No findings reported.</td></tr>'}</tbody></table>
 {meta_html}
+{ai_html}
 <h2>Calculated File Digests (Verified)</h2>
 <table><tbody>{hash_rows}</tbody></table>
 {confidence_html}

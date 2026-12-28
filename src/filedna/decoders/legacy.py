@@ -738,7 +738,87 @@ def details(data, kind, r, findings):
                         v_str = str(v)[:2048]
                     r.setdefault("EXIF", {})[ExifTags.TAGS.get(k, str(k))] = v_str
             if 34853 in tags:
-                r["GPS"] = {ExifTags.GPSTAGS.get(k, str(k)): str(v) for k, v in tags.get_ifd(34853).items()}
+                import math
+
+                def _safe_num(val):
+                    try:
+                        if hasattr(val, "denominator") and val.denominator == 0:
+                            return None
+                        f = float(val)
+                        return f if math.isfinite(f) else None
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        return None
+
+                def _decode_bytes(val):
+                    if isinstance(val, (bytes, bytearray)):
+                        cleaned = bytes(val).replace(b"\x00", b"").strip()
+                        if not cleaned:
+                            return "Unavailable"
+                        if cleaned.startswith(b"ASCII"):
+                            cleaned = cleaned[5:].strip()
+                        try:
+                            txt = cleaned.decode("utf-8", errors="ignore").strip()
+                            return txt if txt and all(32 <= ord(c) < 127 for c in txt) else cleaned.hex(" ")
+                        except Exception:
+                            return cleaned.hex(" ")
+                    s = str(val).strip()
+                    return s if s else "Unavailable"
+
+                raw_gps_ifd = tags.get_ifd(34853)
+                gps_out = {}
+                raw_gps = {}
+                for k, v in raw_gps_ifd.items():
+                    label = ExifTags.GPSTAGS.get(k, str(k))
+                    raw_gps[label] = str(v)
+                    if label == "GPSAltitudeRef":
+                        if v in (b"\x00", 0, b"0"):
+                            gps_out[label] = "Above sea level (0)"
+                        elif v in (b"\x01", 1, b"1"):
+                            gps_out[label] = "Below sea level (1)"
+                        else:
+                            gps_out[label] = _decode_bytes(v)
+                    elif label == "GPSProcessingMethod":
+                        gps_out[label] = _decode_bytes(v)
+                    elif label in ("GPSLatitude", "GPSLongitude", "GPSTimeStamp") and isinstance(v, (tuple, list)):
+                        nums = [_safe_num(x) for x in v]
+                        if any(n is None for n in nums) or len(nums) != 3:
+                            gps_out[label] = "Unavailable (invalid rational)"
+                        elif label == "GPSTimeStamp":
+                            gps_out[label] = f"{int(nums[0]):02d}:{int(nums[1]):02d}:{nums[2]:05.2f} UTC"
+                        else:
+                            gps_out[label] = f"{nums[0]:.0f}° {nums[1]:.0f}' {nums[2]:.4f}\""
+                    elif label == "GPSAltitude":
+                        alt = _safe_num(v)
+                        gps_out[label] = f"{alt:.2f} m" if alt is not None else "Unavailable (invalid rational)"
+                    elif label in ("GPSLatitudeRef", "GPSLongitudeRef", "GPSDateStamp"):
+                        gps_out[label] = _decode_bytes(v)
+                    else:
+                        gps_out[label] = _decode_bytes(v) if isinstance(v, (bytes, bytearray)) else str(v)
+
+                lat_dms = raw_gps_ifd.get(2)
+                lat_ref = _decode_bytes(raw_gps_ifd.get(1, "")).upper()
+                lon_dms = raw_gps_ifd.get(4)
+                lon_ref = _decode_bytes(raw_gps_ifd.get(3, "")).upper()
+                has_valid_coords = False
+                if isinstance(lat_dms, (tuple, list)) and isinstance(lon_dms, (tuple, list)) and len(lat_dms) == 3 and len(lon_dms) == 3:
+                    ln = [_safe_num(x) for x in lat_dms]
+                    gn = [_safe_num(x) for x in lon_dms]
+                    if all(x is not None for x in ln + gn) and lat_ref in ("N", "S") and lon_ref in ("E", "W"):
+                        lat_dec = ln[0] + ln[1] / 60.0 + ln[2] / 3600.0
+                        lon_dec = gn[0] + gn[1] / 60.0 + gn[2] / 3600.0
+                        if lat_ref == "S":
+                            lat_dec = -lat_dec
+                        if lon_ref == "W":
+                            lon_dec = -lon_dec
+                        if abs(lat_dec) <= 90 and abs(lon_dec) <= 180:
+                            gps_out["Latitude"] = round(lat_dec, 6)
+                            gps_out["Longitude"] = round(lon_dec, 6)
+                            has_valid_coords = True
+
+                if not has_valid_coords:
+                    gps_out["Status"] = "GPS tags detected, but no valid coordinates found."
+                r["GPS"] = gps_out
+                r["Raw GPS metadata"] = raw_gps
             if im.format == "JPEG" and hasattr(im, "applist"):
                 for marker, payload in im.applist:
                     if marker == "APP1" and b"\xff\xd8\xff" in payload:
@@ -1271,7 +1351,7 @@ def summarize_metadata(report, kind):
     if sw:
         clues.append(f"Software footprint: {sw}")
     if "GPS" in report and report["GPS"]:
-        clues.append("GPS location tags are present.")
+        clues.append(report["GPS"].get("Status", "GPS location tags are present."))
     if kind == "JPEG image" and not exif:
         clues.append("EXIF metadata is absent (stripped or re-encoded).")
     c2pa = report.get("Content Credentials (C2PA)", {})

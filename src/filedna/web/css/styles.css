@@ -344,6 +344,11 @@ input[type=file] { display: none; }
 }
 @media (max-width: 768px) { #home[hidden] ~ #report ~ #mobileNav, #mobileNav.show { display: flex; } }
 @media (max-width: 650px) {
+  header { padding: 8px 12px; gap: 6px; }
+  header .nav-link { display: none; }
+  header .row { gap: 6px; }
+  .lang-sel { padding: 4px 8px; font-size: 12px; }
+  #toggleTools { padding: 4px 8px; font-size: 12px; }
   #toolsDrawer.cards.cols-4 { grid-template-columns: 1fr; }
   .field { grid-template-columns: minmax(0, 1fr) 34px; gap: 6px; padding: 10px 12px; }
   .field .label { grid-column: 1; }

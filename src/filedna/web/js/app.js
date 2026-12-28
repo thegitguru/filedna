@@ -121,7 +121,11 @@ p.setAttribute('stroke','currentColor');p.setAttribute('fill','none');p.setAttri
 function make(node,tag,cls,text=''){let n=el(node,tag,text);n.className=cls;return n}
 let feedback
 function copyButton(parent,label,value){
-let b=make(parent,'button','copy');b.title='Copy '+label;b.setAttribute('aria-label',b.title);icon(b,'copy')
+let str=value==null?'':String(value).trim()
+let unavailable=!str||str==='Unavailable'||str.startsWith('Unavailable (')||str.toLowerCase()==='nan'
+let b=make(parent,'button','copy')
+if(unavailable){b.disabled=true;b.title='Unavailable';b.setAttribute('aria-label','Unavailable');icon(b,'copy');return}
+b.title='Copy '+label;b.setAttribute('aria-label',b.title);icon(b,'copy')
 b.onclick=async()=>{try{await navigator.clipboard.writeText(String(value));$('toast').textContent='Copied '+label}
 catch{$('toast').textContent='Copy unavailable. Select the text manually.'}
 clearTimeout(feedback);feedback=setTimeout(()=>$('toast').textContent='',1800)}}
@@ -863,7 +867,15 @@ return null
 function renderGpsCard(){
 let box=$('gpsBox');if(!box||!data)return
 let gps=findGps(data)
-if(!gps){box.hidden=true;return}
+if(!gps){
+if(data.GPS&&Object.keys(data.GPS).length){
+box.hidden=false;box.replaceChildren()
+el(box,'strong','EXIF Location Visualization')
+el(box,'p','GPS tags detected, but no valid coordinates found.').style.fontSize='13px'
+return
+}
+box.hidden=true;return
+}
 box.hidden=false;box.replaceChildren()
 el(box,'strong','EXIF Location Visualization (Opt-In)')
 el(box,'p',`Coordinates: ${gps.lat.toFixed(6)}, ${gps.lon.toFixed(6)} — no map request is sent until you click a link below.`).style.fontSize='12px'

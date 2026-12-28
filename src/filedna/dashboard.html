@@ -104,7 +104,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=row style="gap:6px"><button id=pickA>File A</button><input type=file id=fileA><span id=nameA style="font-size:12px;color:#94a3b8">None</span>
 <button id=pickB>File B</button><input type=file id=fileB><span id=nameB style="font-size:12px;color:#94a3b8">None</span>
 <button id=runCompare class=blue disabled>Compare</button></div><div id=compareOut></div></div>
-<div class=card><h3>Scan Folder</h3><p style="margin:0;font-size:12px">Scans are limited to your home directory by default. Configure <code>FILEDNA_SCAN_ROOTS</code> to allow other roots.</p>
+<div class=card id=scanFolderCard><h3>Scan Folder</h3><p style="margin:0;font-size:12px">Scans are limited to your home directory by default. Configure <code>FILEDNA_SCAN_ROOTS</code> to allow other roots.</p>
 <div class=row style="gap:6px"><input type=text id=folderPath placeholder="C:\path\to\folder" style="flex:1;min-width:160px" aria-label="Folder path"><button id=runScan class=blue>Scan</button></div><div id=scanOut style="overflow:auto"></div></div>
 <div class=card><h3>YARA Rules</h3><p style="margin:0;font-size:12px">Manage custom <code>.yar</code> rules in <code>rules/</code>.</p>
 <div class=row style="gap:6px"><input type=text id=yaraName placeholder="custom.yar" style="flex:1;min-width:120px"><button id=saveYara class=blue>Save</button><button id=loadYara>Refresh</button></div>
@@ -475,7 +475,9 @@ for(let r of rows){
 $('scanCsv').onclick=()=>{let csv='file,type,bytes,entropy,risk,findings\n'+rows.map(r=>[r.relpath,r.detected,r.bytes,r.entropy,r.overall_risk,r.findings_count].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='filedna-scan.csv';a.click()}
 $('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+table.outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
 }
+if(!__LOCAL_MODE__){$('scanFolderCard').style.display='none'}
 $('runScan').onclick=async()=>{
+if(!__LOCAL_MODE__)return
 let p=$('folderPath').value.trim();if(!p)return
 $('scanOut').textContent='Scanning folder…'
 try{

@@ -20,6 +20,7 @@ PAGE = (
     .replace("__TOKEN__", TOKEN)
     .replace("__MAX_UPLOAD__", str(VERCEL_MAX_UPLOAD))
     .replace("__MAX_UPLOAD_LABEL__", f"{VERCEL_MAX_UPLOAD // (1024 ** 2)} MiB")
+    .replace("__LOCAL_MODE__", "false")
     .encode("utf-8")
 )
 
@@ -90,6 +91,8 @@ class handler(BaseHTTPRequestHandler):
                     mime="text/html",
                     extra_headers={"Content-Disposition": 'attachment; filename="filedna-report.html"'},
                 )
+            if path == "/api/scan-folder":
+                return self.reply(json.dumps({"error": "Folder scanning is only available in local mode."}).encode(), 403)
             if path == "/api/fetch-url":
                 payload = json.loads(raw.decode("utf-8"))
                 url = payload.get("url", "")

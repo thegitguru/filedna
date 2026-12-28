@@ -99,6 +99,7 @@ def server():
         .replace("__TOKEN__", token)
         .replace("__MAX_UPLOAD__", str(MAX_UPLOAD))
         .replace("__MAX_UPLOAD_LABEL__", f"{MAX_UPLOAD // (1024 ** 2)} MiB")
+        .replace("__LOCAL_MODE__", "true")
         .encode()
     )
     lock = threading.Lock()

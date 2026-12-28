@@ -11,7 +11,7 @@ if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
 from src.filedna.decoders import compare_files, export_html_report, inspect  # noqa: E402
-from src.filedna.http_common import VERCEL_MAX_UPLOAD, fetch_https, safe_name, validate_content_length, validate_extraction  # noqa: E402
+from src.filedna.http_common import VERCEL_MAX_UPLOAD, fetch_https, parse_multipart_compare, safe_name, validate_content_length, validate_extraction  # noqa: E402
 
 TOKEN = "vercel-filedna"
 PAGE = (
@@ -59,6 +59,8 @@ class handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path not in ("/api", "/api/extract", "/api/compare", "/api/scan-folder", "/api/export-html", "/api/rules", "/api/fetch-url"):
+            return self.reply(json.dumps({"error": "Not found"}).encode(), 404)
         try:
             length = int(self.headers.get("Content-Length", "0"))
             validate_content_length(length, max_bytes=VERCEL_MAX_UPLOAD)
@@ -76,13 +78,16 @@ class handler(BaseHTTPRequestHandler):
                     extra_headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
                 )
             if path == "/api/compare":
-                payload = json.loads(raw.decode("utf-8"))
-                res = compare_files(
-                    base64.b64decode(payload["b64_a"]),
-                    payload.get("name_a", "file_a"),
-                    base64.b64decode(payload["b64_b"]),
-                    payload.get("name_b", "file_b"),
-                )
+                ct = self.headers.get("Content-Type", "")
+                if ct.lower().startswith("multipart/form-data"):
+                    (name_a, data_a), (name_b, data_b) = parse_multipart_compare(ct, raw)
+                else:
+                    payload = json.loads(raw.decode("utf-8"))
+                    data_a = base64.b64decode(payload["b64_a"])
+                    data_b = base64.b64decode(payload["b64_b"])
+                    name_a = payload.get("name_a", "file_a")
+                    name_b = payload.get("name_b", "file_b")
+                res = compare_files(data_a, name_a, data_b, name_b)
                 return self.reply(json.dumps(res).encode())
             if path == "/api/export-html":
                 report = json.loads(raw.decode("utf-8"))

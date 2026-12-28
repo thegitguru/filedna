@@ -20,6 +20,7 @@ try:
         MAX_SCAN_TOTAL_BYTES,
         MAX_UPLOAD,
         fetch_https,
+        parse_multipart_compare,
         resolve_scan_folder,
         safe_name,
         validate_content_length,
@@ -35,6 +36,7 @@ except ImportError:
         MAX_SCAN_TOTAL_BYTES,
         MAX_UPLOAD,
         fetch_https,
+        parse_multipart_compare,
         resolve_scan_folder,
         safe_name,
         validate_content_length,
@@ -175,15 +177,16 @@ def server():
                         )
 
                     if path == "/api/compare":
-                        payload = json.loads(raw.decode("utf-8"))
-                        data_a = base64.b64decode(payload["b64_a"])
-                        data_b = base64.b64decode(payload["b64_b"])
-                        res = compare_files(
-                            data_a,
-                            payload.get("name_a", "file_a"),
-                            data_b,
-                            payload.get("name_b", "file_b"),
-                        )
+                        ct = self.headers.get("Content-Type", "")
+                        if ct.lower().startswith("multipart/form-data"):
+                            (name_a, data_a), (name_b, data_b) = parse_multipart_compare(ct, raw)
+                        else:
+                            payload = json.loads(raw.decode("utf-8"))
+                            data_a = base64.b64decode(payload["b64_a"])
+                            data_b = base64.b64decode(payload["b64_b"])
+                            name_a = payload.get("name_a", "file_a")
+                            name_b = payload.get("name_b", "file_b")
+                        res = compare_files(data_a, name_a, data_b, name_b)
                         return self.reply(json.dumps(res).encode())
 
                     if path == "/api/scan-folder":

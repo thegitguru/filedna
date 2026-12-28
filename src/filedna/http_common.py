@@ -1,3 +1,5 @@
+from email.parser import BytesParser
+from email.policy import default as email_policy
 import http.client
 import ipaddress
 import os
@@ -16,6 +18,23 @@ MAX_SCAN_DEPTH = 12
 MAX_REDIRECTS = 5
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _TLS_CONTEXT = ssl.create_default_context()
+
+
+def parse_multipart_compare(content_type, raw):
+    header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
+    msg = BytesParser(policy=email_policy).parsebytes(header + raw)
+    if not msg.is_multipart():
+        raise ValueError("Expected multipart/form-data.")
+    files = {}
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name in ("file_a", "file_b"):
+            filename = part.get_filename() or name
+            payload = part.get_payload(decode=True)
+            files[name] = (filename, payload if payload is not None else b"")
+    if "file_a" not in files or "file_b" not in files:
+        raise ValueError("Both file_a and file_b are required.")
+    return files["file_a"], files["file_b"]
 
 
 def safe_name(name):

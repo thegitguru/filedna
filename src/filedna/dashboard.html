@@ -110,7 +110,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=row style="gap:6px"><input type=text id=yaraName placeholder="custom.yar" style="flex:1;min-width:120px"><button id=saveYara class=blue>Save</button><button id=loadYara>Refresh</button></div>
 <textarea id=yaraText rows=3 style="width:100%;font:12px monospace" placeholder="rule MyRule { strings: $a = &quot;test&quot; condition: any of them }"></textarea>
 <div id=yaraList style="font-size:12px"></div></div>
-<div class=card><h3>Public Image URL</h3><p style="margin:0;font-size:12px">Connects to source site (sees your IP). Browser-readable only.</p>
+<div class=card><h3>Public Image URL</h3><p style="margin:0;font-size:12px">Tries direct browser fetch first (source site sees your IP), then falls back to server-side HTTPS fetch via <code>/api/fetch-url</code> (server IP connects to source site).</p>
 <div class=row style="gap:6px"><input type=url id=fetch placeholder="https://…" style="flex:1;min-width:160px" aria-label="Public image URL"><button id=getURL>Fetch</button></div><div id=candidates></div></div>
 </div>
 <footer>Static file forensics &amp; metadata inspection. No saved history. Prohibited: CSAM / child erotica.</footer></section>
@@ -326,6 +326,75 @@ Object.assign(input,{type:'range',min,max,value,name:key})
 input.oninput=()=>{v.textContent=' '+input.value;clearTimeout(viewTimer);viewTimer=setTimeout(photoView,350)}
 }
 photoView()}
+let localImgCache={file:null,imgData:null,w:0,h:0}
+async function getLocalImageData(){
+if(localImgCache.file===source&&localImgCache.imgData)return localImgCache
+let bmp=await createImageBitmap(source)
+let c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height
+let ctx=c.getContext('2d');ctx.drawImage(bmp,0,0)
+localImgCache={file:source,imgData:ctx.getImageData(0,0,bmp.width,bmp.height),w:bmp.width,h:bmp.height}
+bmp.close&&bmp.close()
+return localImgCache
+}
+async function renderLocalPhoto(q){
+let mode=q.mode
+if(mode==='original'){return{blob:source,note:'Original image (processed in-browser)'}}
+let {imgData,w,h}=await getLocalImageData()
+let src=imgData.data,c=document.createElement('canvas'),ctx=c.getContext('2d')
+if(mode==='histogram'){
+c.width=512;c.height=220
+ctx.fillStyle='#0b0f17';ctx.fillRect(0,0,512,220)
+let r=new Uint32Array(256),g=new Uint32Array(256),b=new Uint32Array(256)
+for(let i=0;i<src.length;i+=4){r[src[i]]++;g[src[i+1]]++;b[src[i+2]]++}
+let mx=1;for(let i=0;i<256;i++){if(r[i]>mx)mx=r[i];if(g[i]>mx)mx=g[i];if(b[i]>mx)mx=b[i]}
+for(let [ch,col] of [[r,'rgba(248,113,113,0.7)'],[g,'rgba(74,222,128,0.7)'],[b,'rgba(96,165,250,0.7)']]){
+ctx.strokeStyle=col;ctx.beginPath()
+for(let i=0;i<256;i++){let x=i*2,y=210-Math.round((ch[i]/mx)*195);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y)}
+ctx.stroke()
+}
+let blob=await new Promise(res=>c.toBlob(res,'image/png'))
+return{blob,note:'RGB Histogram (processed in-browser)'}
+}
+c.width=w;c.height=h
+let out=ctx.createImageData(w,h),dst=out.data
+if(mode==='red'||mode==='green'||mode==='blue'||mode==='alpha'){
+let idx=mode==='red'?0:mode==='green'?1:mode==='blue'?2:3
+for(let i=0;i<src.length;i+=4){let v=src[i+idx];dst[i]=v;dst[i+1]=v;dst[i+2]=v;dst[i+3]=255}
+}else if(mode==='bitplane'){
+let bit=Math.max(0,Math.min(7,q.bit||0))
+for(let i=0;i<src.length;i+=4){
+dst[i]=((src[i]>>bit)&1)*255;dst[i+1]=((src[i+1]>>bit)&1)*255;dst[i+2]=((src[i+2]>>bit)&1)*255;dst[i+3]=255
+}
+}else if(mode==='adjust'){
+let br=(q.brightness||0)*2.55,ct=Math.pow((100+(q.contrast||0))/100,2)
+for(let i=0;i<src.length;i+=4){
+for(let k=0;k<3;k++){let v=(src[i+k]-128)*ct+128+br;dst[i+k]=v<0?0:v>255?255:v}
+dst[i+3]=255
+}
+}else if(mode==='hidden'){
+for(let i=0;i<src.length;i+=4){
+dst[i]=(src[i]&7)*36;dst[i+1]=(src[i+1]&7)*36;dst[i+2]=(src[i+2]&7)*36;dst[i+3]=255
+}
+}else if(mode==='edges'){
+for(let y=1;y<h-1;y++){
+for(let x=1;x<w-1;x++){
+let p=(y*w+x)*4
+let gx=0,gy=0
+for(let k=0;k<3;k++){
+let tl=src[((y-1)*w+(x-1))*4+k],tc=src[((y-1)*w+x)*4+k],tr=src[((y-1)*w+(x+1))*4+k]
+let ml=src[(y*w+(x-1))*4+k],mr=src[(y*w+(x+1))*4+k]
+let bl=src[((y+1)*w+(x-1))*4+k],bc=src[((y+1)*w+x)*4+k],br=src[((y+1)*w+(x+1))*4+k]
+gx+=(-tl+tr-2*ml+2*mr-bl+br);gy+=(-tl-2*tc-tr+bl+2*bc+br)
+}
+let mag=Math.min(255,Math.round(Math.hypot(gx,gy)/3))
+dst[p]=mag;dst[p+1]=mag;dst[p+2]=mag;dst[p+3]=255
+}
+}
+}else{return null}
+ctx.putImageData(out,0,0)
+let blob=await new Promise(res=>c.toBlob(res,'image/png'))
+return{blob,note:mode+' (processed in-browser)'}
+}
 async function photoView(){
 clearTimeout(viewTimer)
 let t=++ticket,mode=comparing?'original':$('mode').value
@@ -333,6 +402,18 @@ let q={mode}
 for(let f of $('options').querySelectorAll('input'))q[f.name]=+f.value
 $('hint').textContent='Preparing view…';$('exportView').disabled=true
 try{
+const localModes=new Set(['original','red','green','blue','alpha','bitplane','adjust','edges','hidden','histogram'])
+if(localModes.has(q.mode)){
+let local=await renderLocalPhoto(q)
+if(local){
+if(ticket!==t)return
+if(previewURL)URL.revokeObjectURL(previewURL)
+previewURL=URL.createObjectURL(local.blob);$('picture').src=previewURL;$('picture').hidden=false
+$('hint').textContent=local.note;$('exportView').disabled=false
+$('exportView').onclick=()=>{let a=document.createElement('a');a.download='FileDNA-'+mode+'.png';a.href=previewURL;a.click()}
+return
+}
+}
 if(q.mode==='managed'||q.mode==='icc-diff'){
 let strip=document.createElement('div');strip.style.cssText='display:flex;gap:10px;flex-wrap:wrap;width:100%'
 for(let [lbl,md] of [['No profile (raw)','raw'],['ICC to sRGB','managed'],['ICC difference','icc-diff']]){
@@ -419,13 +500,12 @@ $('pickA').onclick=()=>$('fileA').click()
 $('pickB').onclick=()=>$('fileB').click()
 $('fileA').onchange=e=>{cmpA=e.target.files[0]||null;$('nameA').textContent=cmpA?cmpA.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
 $('fileB').onchange=e=>{cmpB=e.target.files[0]||null;$('nameB').textContent=cmpB?cmpB.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
-const toB64=f=>new Promise((res,rej)=>{let fr=new FileReader();fr.onload=()=>res(fr.result.split(',')[1]);fr.onerror=rej;fr.readAsDataURL(f)})
 $('runCompare').onclick=async()=>{
 if(!cmpA||!cmpB)return
 $('compareOut').textContent='Comparing…'
 try{
-let [b64_a,b64_b]=await Promise.all([toB64(cmpA),toB64(cmpB)])
-let res=await fetch('/api/compare',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name_a:cmpA.name,b64_a,name_b:cmpB.name,b64_b})})
+let fd=new FormData();fd.append('file_a',cmpA,cmpA.name);fd.append('file_b',cmpB,cmpB.name)
+let res=await fetch('/api/compare',{method:'POST',headers:{'X-FileDNA':'__TOKEN__'},body:fd})
 let d=await res.json();if(!res.ok)throw Error(d.error)
 let out=$('compareOut');out.replaceChildren()
 let summary=el(out,'p','')
@@ -486,46 +566,107 @@ let d=await res.json();if(!res.ok)throw Error(d.error)
 scanData=d.files||[];scanTruncated=Boolean(d.truncated);renderScanTable()
 }catch(e){$('scanOut').textContent='Scan failed: '+e.message}
 }
-async function refreshYara(){
-let list=$('yaraList');
+async function apiFetch(url,opts,errEl){
+let target=errEl||$('status')
 try{
-let res=await fetch('/api/rules',{headers:{'Accept':'application/json'}});
-if(!res.ok){list.replaceChildren();el(list,'div','Failed to load rules ('+res.status+').');return}
-let ct=res.headers.get('content-type')||'';
+let res=await fetch(url,opts)
+if(!res.ok){
+let msg='HTTP '+res.status
+try{let j=await res.json();if(j&&j.error)msg=j.error}catch(_){}
+throw Error(msg)
+}
+return res
+}catch(e){
+if(target){target.textContent='Request failed: '+e.message}
+throw e
+}
+}
+async function refreshYara(){
+let list=$('yaraList')
+try{
+let res=await apiFetch('/api/rules',{headers:{'Accept':'application/json'}},list)
+let ct=res.headers.get('content-type')||''
 if(!ct.includes('application/json')){list.replaceChildren();el(list,'div','Unexpected response format.');return}
 let d=await res.json();list.replaceChildren()
 if(!(d.rules||[]).length){el(list,'div','No rules found.');return}
 for(let rule of d.rules){let item=el(list,'div','');el(item,'strong',rule.name)}
-}catch(e){list.replaceChildren();el(list,'div','Failed to load rules.')}
+}catch(_){}
 }
 $('loadYara').onclick=refreshYara
 $('saveYara').onclick=async()=>{
 if(!__LOCAL_MODE__)return
 let name=$('yaraName').value.trim()||'custom.yar',content=$('yaraText').value
-let res=await fetch('/api/rules',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name,content})})
-if(res.ok)refreshYara()
+try{
+await apiFetch('/api/rules',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name,content})},$('yaraList'))
+refreshYara()
+}catch(_){}
+}
+function runSearchWorker(msg){
+return new Promise((resolve,reject)=>{
+const code=`self.onmessage=async e=>{
+const {type,file,start,needle,pat}=e.data,CHUNK=1024*1024;
+try{
+if(type==='hex'){
+const n=new Uint8Array(needle),ov=Math.max(0,n.length-1);
+let pos=start;
+while(pos<file.size){
+const end=Math.min(file.size,pos+CHUNK+ov);
+const buf=new Uint8Array(await file.slice(pos,end).arrayBuffer());
+for(let i=0;i<=buf.length-n.length;i++){
+let ok=true;for(let j=0;j<n.length;j++){if(buf[i+j]!==n[j]){ok=false;break}}
+if(ok){self.postMessage({ok:true,hit:pos+i});return}
+}
+if(end>=file.size)break;
+pos+=CHUNK;
+}
+self.postMessage({ok:true,hit:-1});
+}else if(type==='regex'){
+const rx=new RegExp(pat,'g'),dec=new TextDecoder('latin1'),ov=4096,hits=[];
+let pos=0;
+while(pos<file.size&&hits.length<10){
+const end=Math.min(file.size,pos+CHUNK+ov);
+const txt=dec.decode(await file.slice(pos,end).arrayBuffer());
+rx.lastIndex=0;
+for(const m of txt.matchAll(rx)){
+if(pos+m.index<pos+CHUNK||end>=file.size){
+hits.push('0x'+(pos+m.index).toString(16)+': '+m[0].slice(0,80));
+if(hits.length>=10)break;
+}
+}
+if(end>=file.size)break;
+pos+=CHUNK;
+}
+self.postMessage({ok:true,hits});
+}
+}catch(err){self.postMessage({ok:false,error:err.message})}
+};`;
+const url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));
+const w=new Worker(url);
+w.onmessage=ev=>{w.terminate();URL.revokeObjectURL(url);ev.data.ok?resolve(ev.data):reject(Error(ev.data.error))};
+w.onerror=ev=>{w.terminate();URL.revokeObjectURL(url);reject(Error(ev.message||'Worker error'))};
+w.postMessage(msg);
+});
 }
 $('hexFindBtn').onclick=async()=>{
 if(!source)return
 let q=$('hexSearch').value.trim();if(!q)return
-let buf=new Uint8Array(await source.arrayBuffer()),needle
+let needle
 if(/^[0-9a-fA-F\s]+$/.test(q)&&q.replace(/\s+/g,'').length>=2&&q.replace(/\s+/g,'').length%2===0){
 let h=q.replace(/\s+/g,'');needle=new Uint8Array(h.match(/.{2}/g).map(x=>parseInt(x,16)))
 }else{needle=new TextEncoder().encode(q)}
-let start=Math.max(0,parseInt($('offset').value||'0',10)+1),hit=-1
-for(let i=start;i<=buf.length-needle.length;i++){
-let ok=true;for(let j=0;j<needle.length;j++){if(buf[i+j]!==needle[j]){ok=false;break}}
-if(ok){hit=i;break}
-}
+let start=Math.max(0,parseInt($('offset').value||'0',10)+1)
+try{
+let {hit}=await runSearchWorker({type:'hex',file:source,start,needle:Array.from(needle)})
 if(hit>=0){$('offset').value=hit;page(hit);$('toast').textContent='Found at 0x'+hit.toString(16)}
 else{$('toast').textContent='Pattern not found from current offset'}
+}catch(e){$('toast').textContent='Search failed: '+e.message}
 }
 $('rxBtn').onclick=async()=>{
 if(!source)return
 let pat=$('rxTest').value;if(!pat){$('rxOut').textContent='';return}
 try{
-let rx=new RegExp(pat,'g'),txt=new TextDecoder('latin1').decode(await source.arrayBuffer()),hits=[]
-for(let m of txt.matchAll(rx)){hits.push('0x'+m.index.toString(16)+': '+m[0].slice(0,80));if(hits.length>=10)break}
+new RegExp(pat,'g')
+let {hits}=await runSearchWorker({type:'regex',file:source,pat})
 $('rxOut').textContent=hits.length?hits.join(' | '):'No regex matches.'
 }catch(e){$('rxOut').textContent='Invalid regex: '+e.message}
 }

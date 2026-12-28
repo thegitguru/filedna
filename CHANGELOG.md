@@ -3,6 +3,15 @@
 All notable changes to FileDNA are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] - 2026-12-29 — Camera & Image Intelligence Update
+
+### Added
+- Offline device identification database (`src/filedna/imaging/devices.py`) mapping verified model identifiers (e.g., `OnePlus LE2101` → `OnePlus 9R`) with explicit `Inferred` / `Extracted` / `Unavailable` provenance.
+- Camera & Image Intelligence engine (`src/filedna/imaging/intelligence.py`) providing safe EXIF rational parsing, binary metadata decoding, photography setting formatting (ISO, aperture, shutter speed, focal length, flash, exposure program, metering mode), and image properties (megapixels, aspect ratio, orientation, compression ratio, alpha/channels).
+- Smart Camera Summary card (`#cameraCard`) in the web dashboard using the permanent light-mode design system.
+- Automated tests in `tests/test_camera_intelligence.py` verifying device lookup, zero-denominator/NaN/Inf handling, binary decoding, photography formatters, and strict `allow_nan=False` JSON compliance.
+- Bumped service worker cache to `filedna-v10`.
+
 ## [1.0.2] - 2026-12-28 — UI Refinement, Localization & User Experience Update
 
 ### Added

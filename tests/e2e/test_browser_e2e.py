@@ -36,7 +36,7 @@ class TestBrowserE2E(unittest.TestCase):
                 # Light-mode-only enforcement even when OS prefers dark
                 self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"), "light")
                 self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('header')).backgroundColor"), "rgb(255, 255, 255)")
-                self.assertIn("v1.0.2", page.locator("#modeBadge").inner_text())
+                self.assertIn("v1.0.3", page.locator("#modeBadge").inner_text())
 
                 # Responsive overflow checks
                 for w in (320, 768, 1280, 1920):

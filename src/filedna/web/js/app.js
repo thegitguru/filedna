@@ -122,7 +122,7 @@ function make(node,tag,cls,text=''){let n=el(node,tag,text);n.className=cls;retu
 let feedback
 function copyButton(parent,label,value){
 let str=value==null?'':String(value).trim()
-let unavailable=!str||str==='Unavailable'||str.startsWith('Unavailable (')||str.toLowerCase()==='nan'
+let unavailable=!str||str==='Unavailable'||str==='Not available'||str.startsWith('Unavailable (')||str.toLowerCase().includes('nan')
 let b=make(parent,'button','copy')
 if(unavailable){b.disabled=true;b.title='Unavailable';b.setAttribute('aria-label','Unavailable');icon(b,'copy');return}
 b.title='Copy '+label;b.setAttribute('aria-label',b.title);icon(b,'copy')
@@ -215,7 +215,58 @@ $('range').textContent=f.size?'Bytes '+(start+1)+'–'+(start+buf.length)+' of '
 $('go').onclick=()=>page(+$('offset').value)
 $('prev').onclick=()=>page(position-512);$('next').onclick=()=>page(position+512)
 $('reset').onclick=()=>location.reload()
-$('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='FileDNA-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+function stripPrivacyFields(obj){
+const copy=JSON.parse(JSON.stringify(obj))
+delete copy['GPS']
+delete copy['Raw GPS metadata']
+delete copy['Case notes']
+if(copy.EXIF){
+for(const k of Object.keys(copy.EXIF)){
+if(/serial|owner|artist|author|copyright|gps/i.test(k))delete copy.EXIF[k]
+}
+}
+if(copy['Camera Intelligence']){
+copy['Camera Intelligence'].location_status='Redacted (privacy export)'
+}
+return copy
+}
+function getExportData(){
+if(!data)return null
+if($('privacyExport')?.checked)return stripPrivacyFields(data)
+return data
+}
+$('save').onclick=()=>{let out=getExportData();if(!out)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:'application/json'}));a.download=(source?.name||'FileDNA')+'-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+if($('saveTxt'))$('saveTxt').onclick=()=>{
+let out=getExportData();if(!out)return
+let lines=[
+'FileDNA v'+(out.Overview?.filedna_version||window.__FILEDNA__.version)+' — Forensic Report',
+'Generated (UTC): '+(out.Overview?.generated_utc||''),
+'File: '+(out.Overview?.filename||''),
+'Format: '+(out.Overview?.detected||''),
+'Size: '+(out.Overview?.bytes||0)+' bytes',
+'Entropy: '+(out.Overview?.entropy??''),
+'Coverage: '+(out.Coverage?.status||'Complete'),
+'SHA-256: '+(out.Hashes?.sha256||''),
+'MD5: '+(out.Hashes?.md5||''),
+'SHA-1: '+(out.Hashes?.sha1||''),
+]
+if(out['Camera Intelligence']){
+let ci=out['Camera Intelligence']
+lines.push('','--- Camera Intelligence ---',
+'Device: '+(ci.device?.commercial_name||'Not available')+' ('+(ci.device?.model||'Not available')+')',
+'ISO: '+(ci.photography?.iso||'Not available')+' | Shutter: '+(ci.photography?.shutter_speed||'Not available')+' | Aperture: '+(ci.photography?.aperture||'Not available'),
+'Dimensions: '+(ci.image_properties?.dimensions||'Not available')+' | Megapixels: '+(ci.image_properties?.megapixels||'Not available'),
+'Location: '+(ci.location_status||'Not available'))
+}
+if(out['AI details']){
+lines.push('','--- AI & Provenance Details ---',
+'Status: '+out['AI details'].status+' ('+out['AI details'].confidence+')',
+'Note: '+out['AI details'].note)
+}
+lines.push('','--- Observations ('+(out.Observations?.length||0)+') ---')
+for(let o of (out.Observations||[]))lines.push('['+o.severity.toUpperCase()+'] '+o.title+': '+o.reason)
+let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'text/plain'}));a.download=(source?.name||'FileDNA')+'-report.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
 let ticket=0,previewURL,viewTimer,comparing=false
 function setup(){
 $('studio').hidden=!data['Photo digest']
@@ -416,9 +467,9 @@ for(let ip of (data.Indicators?.ipv4||[]).slice(0,25)){let value=stixQuote(ip);i
 let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'bundle',id:'bundle--'+crypto.randomUUID(),objects:objs},null,2)],{type:'application/json'}));a.download=(source?.name||'filedna')+'-stix21.json';a.click()
 }
 $('saveHtml').onclick=async()=>{
-if(!data)return
-data['Case notes']={case_id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value}
-let res=await fetch('/api/export-html',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'Content-Type':'application/json'},body:JSON.stringify(data)})
+let out=getExportData();if(!out)return
+if(!$('privacyExport')?.checked)out['Case notes']={case_id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value}
+let res=await fetch('/api/export-html',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'Content-Type':'application/json'},body:JSON.stringify(out)})
 if(!res.ok)return
 let blob=await res.blob(),a=document.createElement('a')
 a.href=URL.createObjectURL(blob);a.download=(source?.name||'filedna')+'-report.html';a.click()
@@ -891,7 +942,37 @@ $('caseTags').value=obj.tags||''
 $('caseNotes').value=obj.notes||''
 if($('casePersist'))$('casePersist').checked=true
 }
+function renderCameraCard(){
+let box=$('cameraCard');if(!box||!data)return
+let ci=data['Camera Intelligence']
+if(!ci){box.hidden=true;box.replaceChildren();return}
+let dev=ci.device||{},ph=ci.photography||{},ip=ci.image_properties||{}
+box.hidden=false;box.replaceChildren()
+let head=document.createElement('div');head.className='cam-head'
+let t=document.createElement('div');t.className='cam-title';t.textContent=dev.commercial_name&&dev.commercial_name!=='Not available'?dev.commercial_name:(ip.format||'Image')+' Camera Details'
+let sub=document.createElement('div');sub.className='cam-sub'
+sub.textContent=[dev.model!=='Not available'?dev.model:'',dev.lens!=='Not available'?dev.lens:'',ip.megapixels||'',ip.dimensions||''].filter(Boolean).join(' · ')
+head.append(t,sub);box.append(head)
+let grid=document.createElement('div');grid.className='cam-grid'
+const items=[
+['ISO',ph.iso],
+['Shutter',ph.shutter_speed],
+['Aperture',ph.aperture],
+['Focal Length',ph.focal_length],
+['Flash',ph.flash],
+['Captured',ph.capture_time],
+['Aspect Ratio',ip.aspect_ratio],
+['Compression',ip.compression_ratio],
+['Location',ci.location_status],
+]
+for(let [lbl,val] of items){
+let cell=document.createElement('div');cell.className='cam-item'
+el(cell,'span',lbl);el(cell,'strong',val||'Not available');grid.append(cell)
+}
+box.append(grid)
+}
 function renderPhase3(){
+renderCameraCard()
 renderTimeline()
 renderStructureTree()
 renderGpsCard()

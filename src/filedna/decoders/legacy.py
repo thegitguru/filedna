@@ -819,6 +819,18 @@ def details(data, kind, r, findings):
                     gps_out["Status"] = "GPS tags detected, but no valid coordinates found."
                 r["GPS"] = gps_out
                 r["Raw GPS metadata"] = raw_gps
+            try:
+                from ..imaging.intelligence import build_camera_intelligence
+            except ImportError:
+                from src.filedna.imaging.intelligence import build_camera_intelligence
+            r["Camera Intelligence"] = build_camera_intelligence(
+                im, data, exif_dict=r.get("EXIF", {}), gps_dict=r.get("GPS", {})
+            )
+            try:
+                from ..imaging.engines import detect_engines
+            except ImportError:
+                from src.filedna.imaging.engines import detect_engines
+            r["Extraction engines"] = detect_engines()
             if im.format == "JPEG" and hasattr(im, "applist"):
                 for marker, payload in im.applist:
                     if marker == "APP1" and b"\xff\xd8\xff" in payload:

@@ -1,8 +1,10 @@
 <div align="center">
 
-# FileDNA
+# FileDNA — Every File Has a Story
 
-**Open-Source Static File Forensics, Malware Triage & Image Analysis Workbench**
+**An open-source digital forensic workbench for inspecting, understanding and verifying digital files.**
+
+*Built for cybersecurity students, researchers, journalists, photographers, and digital forensic professionals.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
@@ -43,6 +45,12 @@ python filedna.py
 ### 3. Deploy to Vercel
 ```bash
 vercel
+```
+
+### 4. Build Windows Desktop Executable
+```bash
+pip install pyinstaller
+pyinstaller --onefile --add-data "src/filedna;src/filedna" --add-data "rules;rules" filedna.py
 ```
 
 ---

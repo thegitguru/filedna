@@ -1,4 +1,4 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>FileDNA — File inspector</title>
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>FileDNA — File inspector</title><link rel=manifest href=/manifest.json><meta name=theme-color content=#0f172a>
 <style>
 :root{--bg:#0b0f17;--surface:#111827;--surface2:#0f172a;--border:#1e293b;--border2:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--codebg:#06090f}
 :root[data-theme="light"]{--bg:#f8fafc;--surface:#ffffff;--surface2:#f1f5f9;--border:#e2e8f0;--border2:#cbd5e1;--text:#0f172a;--muted:#475569;--accent:#0284c7;--codebg:#f1f5f9}
@@ -62,7 +62,7 @@ input[type=file]{display:none}
 @keyframes scan{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 </style>
 <div id=boot><div class=scanbox>FILEDNA // INITIALIZING FORENSIC WORKBENCH<div class=scanbar><i></i></div></div></div>
-<header><b>File<span>DNA</span> // FORENSIC</b><div class=row><button id=toggleTools aria-expanded=true>Tools</button><select id=themeSel aria-label="Appearance theme"><option value=dark>Dark</option><option value=light>Light</option><option value=system>System</option></select></div></header>
+<header><b>File<span>DNA</span> // FORENSIC</b><div class=row><button id=toggleTools aria-expanded=true>Tools</button><select id=langSel aria-label="Language"><option value=en>EN</option><option value=es>ES</option><option value=fr>FR</option></select><select id=themeSel aria-label="Appearance theme"><option value=dark>Dark</option><option value=light>Light</option><option value=system>System</option></select></div></header>
 <style>
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 #toolbar{display:flex;align-items:center;gap:10px;margin:24px 0 14px;flex-wrap:wrap}
@@ -101,7 +101,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=cards id=toolsDrawer>
 <div class=card style="grid-column:1/-1;text-align:center">
 <div id=zone style="margin:0"><svg width="64" height="56" viewBox="0 0 96 86" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="48" cy="43" r="42" fill="#0f172a" stroke="none"/><path fill="#111827" d="M28 16H54L68 30V69H28Z"/><path d="M54 16V30H68M37 37H52M37 46H44M37 55H42"/><circle cx="61" cy="55" r="13" fill="#0f172a"/><path d="M71 65L82 76" stroke-width="5"/></svg>
-<h2>Drop a file here</h2><button id=pick class=blue>Choose file</button><input type=file id=file><p style="margin:8px 0 0;font-size:12px">Any file type · Up to __MAX_UPLOAD_LABEL__</p></div>
+<h2>Drop a file here</h2><button id=pick class=blue>Choose file</button><input type=file id=file multiple><p style="margin:8px 0 0;font-size:12px">Any file type · Up to __MAX_UPLOAD_LABEL__</p></div>
 </div>
 <div class=card><h3>Compare Two Files</h3><p style="margin:0;font-size:12px">Inspect byte differences, metadata changes, and finding diffs.</p>
 <div class=row style="gap:6px"><button id=pickA>File A</button><input type=file id=fileA><span id=nameA style="font-size:12px;color:#94a3b8">None</span>
@@ -120,7 +120,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div role=status id=status></div>
 <div id=uploadProgress hidden style="max-width:520px;margin:8px auto;text-align:center"><progress id=upBar max=100 value=0 style="width:100%"></progress><div class=row style="justify-content:center;margin-top:6px"><span id=upText style="font-size:12px">Uploading…</span><button id=cancelUpload>Cancel</button></div></div>
 <section hidden id=report>
-<div class=row><button id=reset>← New file</button><div class=row><a id=vtLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">VirusTotal ↗</a><a id=mbLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">MalwareBazaar ↗</a><button id=saveStix>Export STIX 2.1</button><button id=saveHtml>Export HTML</button><button id=save class=blue>Export JSON</button></div></div>
+<div class=row><button id=reset>← New file</button><div class=row><a id=vtLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">VirusTotal ↗</a><a id=mbLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">MalwareBazaar ↗</a><button id=saveStix>Export STIX 2.1</button><button id=printPdf>Print / PDF</button><button id=saveHtml>Export HTML</button><button id=save class=blue>Export JSON</button></div></div>
 <h2 id=name></h2><div id=execSummary class=box hidden></div><div class=grid id=stats></div>
 <style>
 #studio{background:#111827;border:1px solid #1e293b;color:#e2e8f0;border-radius:6px;padding:12px 14px;margin:10px 0}#studio button,#studio select{background:#1e293b;font-size:12.5px;color:#e2e8f0;border:1px solid #334155;padding:6px 10px;border-radius:5px}#studio select{max-width:100%}#studio p{color:#94a3b8;margin:6px 0;font-size:12px}#stage{overflow:auto;max-height:320px;background:#06090f;margin:10px 0;border-radius:5px;border:1px solid #1e293b}#stage img{display:block;width:100%;margin:auto;image-rendering:pixelated}#studio input{padding:0;vertical-align:middle;width:100px;accent-color:#38bdf8}#studio label{font-size:12px}#options{margin:8px 0}a{color:#38bdf8}#studio a{color:#38bdf8}#studio [hidden]{display:none}#fetch{margin:auto;max-width:100%;width:390px}#studio summary{font-size:13px}
@@ -130,7 +130,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <option value=original>Original</option><option value=ela>Error level analysis</option><option value=adjust>Adjust colors</option><option value=hidden>Hidden pixels</option><option value=alpha>Alpha mask</option><option value=raw>Raw RGB</option><option value=managed>ICC to sRGB</option><option value=icc-diff>ICC difference</option><option value=levels>Auto contrast</option><option value=edges>Edges</option><option value=negative>Negative</option><option value=noise>Noise residual</option><option value=gradient>Luminance gradient</option><option value=clone>Clone / copy-move</option><option value=bitplane>Bit-plane (LSB)</option><option value=ghost>JPEG ghost (Q75)</option><option value=stereogram>Stereogram decoder</option><option value=histogram>Histogram analysis</option><option>Red</option><option>Green</option><option>Blue</option></select><button id=exportView>Save PNG</button></div>
 <div class=row id=options></div>
 <div id=stage style="position:relative"><img id=origPicture alt="Original preview" hidden style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"><img id=picture alt="Analysis preview" hidden></div>
-<div class=row><button id=toggle>Compare original</button><input type=range id=compareSlider min=0 max=100 value=50 hidden aria-label="Before and after slider" style="width:140px"><label>Zoom <input type=range id=zoom min=25 max=800 value=100 step=25></label><button id=actual>1:1 pixels</button><button id=fit>Fit</button></div>
+<div class=row><button id=toggle>Compare original</button><input type=range id=compareSlider min=0 max=100 value=50 hidden aria-label="Before and after slider" style="width:140px"><label>Zoom <input type=range id=zoom min=25 max=800 value=100 step=25></label><button id=actual>1:1 pixels</button><button id=fit>Fit</button><button id=stripMeta>Strip Metadata (Clean Copy)</button></div>
 <p id=hint aria-live=polite></p>
 <p id=qualityInfo></p>
 <div class=row><a href="https://tineye.com/" target=_blank rel=noreferrer>Open TinEye ↗</a><a href="https://lens.google.com/" target=_blank rel=noreferrer>Open Google Lens ↗</a></div>
@@ -143,22 +143,23 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <input type=search id=find placeholder="Filter report sections by keyword, value or hash" aria-label="Filter report">
 <input type=text id=rxTest placeholder="Live regex test (e.g. https?://\S+)" style="width:220px"><button id=rxBtn>Test regex</button>
 </div><div id=rxOut style="font:12px monospace;color:#38bdf8;margin-bottom:8px"></div><div id=toast role=status></div><p id=none hidden>No matching sections. Try a different keyword.</p><div id=sections class=cards></div>
-<div class=box id=caseBox><strong>Case / Evidence Notes</strong><div class=row style="margin-top:8px"><input id=caseId placeholder="Case ID (e.g. INC-2026-01)" style="width:200px"><input id=caseTags placeholder="Tags (comma-separated)" style="width:220px"><input id=caseNotes placeholder="Analyst notes..." style="flex:1;min-width:200px"></div></div>
+<div class=box id=caseBox><strong>Case / Evidence Notes &amp; Integrity</strong><div class=row style="margin-top:8px"><input id=verifyHash placeholder="Verify SHA-256 or SHA-1..." style="flex:1;min-width:220px"><span id=verifyOut style="font:12px monospace"></span></div><div class=row style="margin-top:8px"><input id=caseId placeholder="Case ID (e.g. INC-2026-01)" style="width:200px"><input id=caseTags placeholder="Tags (comma-separated)" style="width:220px"><input id=caseNotes placeholder="Analyst notes..." style="flex:1;min-width:200px"></div></div>
 <div class=box id=raw><h2>Raw bytes</h2><div class=row><button id=prev>Previous</button><label>Offset <input id=offset type=number min=0 value=0></label><button id=go>Go</button><button id=next>Next</button><input id=hexSearch placeholder="Find ASCII or hex (e.g. 4D5A)" style="width:210px"><button id=hexFindBtn>Find</button></div><pre id=hex></pre><div id=range></div></div>
 <footer>Reports may contain personal information. Review before sharing.</footer></section></main>
 <nav id=mobileNav style="display:none;position:fixed;bottom:0;left:0;right:0;background:var(--surface2);border-top:1px solid var(--border);padding:6px 12px;justify-content:space-around;z-index:20"><button onclick="window.scrollTo({top:0,behavior:'smooth'})">Top</button><button onclick="$('execSummary')?.scrollIntoView({behavior:'smooth'})">Summary</button><button onclick="$('sections')?.scrollIntoView({behavior:'smooth'})">Findings</button><button onclick="$('raw')?.scrollIntoView({behavior:'smooth'})">Hex</button></nav>
-<style>@media(max-width:768px){#mobileNav{display:flex!important}}</style>
+<style>@media(max-width:768px){#mobileNav{display:flex!important}}
+@media print{header,#home,#toolbar,#mobileNav,#studio button,#studio input,#studio select,#cancelUpload,#uploadProgress,footer{display:none!important}body{background:#fff;color:#000;padding:0}.box,.card,details{border-color:#ccc;background:#fff;color:#000}}</style>
 <script>
 const $=id=>document.getElementById(id)
 let source,data,busy=false,position=0
 const zone=$('zone')
 $('pick').onclick=()=>$('file').click()
-$('file').onchange=e=>inspect(e.target.files[0])
+$('file').onchange=e=>handleFiles(e.target.files)
 window.ondragover=e=>e.preventDefault()
 window.ondrop=e=>e.preventDefault()
 zone.ondragover=e=>{e.preventDefault();zone.classList.add('over')}
 zone.ondragleave=()=>zone.classList.remove('over')
-zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');inspect(e.dataTransfer.files[0])}
+zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');handleFiles(e.dataTransfer.files)}
 function el(p,t,v){let a=document.createElement(t);a.textContent=v;p.append(a);return a}
 async function inspect(f,info){
 if(!f||busy)return
@@ -705,5 +706,64 @@ if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement
 else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('file').click()}
 else if(e.key==='Escape'){if(activeAbort)$('cancelUpload').click();else if($('find')===document.activeElement){$('find').value='';$('find').dispatchEvent(new Event('input'))}}
 });
+if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
+$('stripMeta').onclick=async()=>{
+if(!source)return
+try{
+let {imgData,w,h}=await getLocalImageData()
+let c=document.createElement('canvas');c.width=w;c.height=h
+c.getContext('2d').putImageData(imgData,0,0)
+let blob=await new Promise(res=>c.toBlob(res,'image/png'))
+let a=document.createElement('a');a.download='FileDNA-clean.png';a.href=URL.createObjectURL(blob);a.click()
+$('toast').textContent='Clean metadata-free PNG downloaded.'
+}catch(e){$('toast').textContent='Metadata strip failed: '+e.message}
+};
+$('verifyHash').oninput=e=>{
+let q=e.target.value.trim().toLowerCase(),out=$('verifyOut')
+if(!q||!data||!data.Hashes){out.textContent='';return}
+let match=Object.entries(data.Hashes).find(([,v])=>String(v).toLowerCase()===q)
+out.textContent=match?'MATCH ('+match[0].toUpperCase()+')':'NO MATCH'
+out.style.color=match?'#34d399':'#f87171'
+};
+$('printPdf').onclick=()=>window.print();
+$('bars').onclick=e=>{
+let idx=[...$('bars').children].indexOf(e.target);
+if(idx>=0&&source){let off=Math.floor((idx/64)*source.size);$('offset').value=off;page(off);$('raw').scrollIntoView({behavior:'smooth'})}
+};
+async function handleFiles(files){
+if(!files||!files.length)return
+if(files.length===1){inspect(files[0]);return}
+$('status').textContent=`Hashing ${files.length} files for batch triage & duplicate detection…`
+let seen=new Map(),dups=0
+for(let f of files){
+let buf=await f.slice(0,Math.min(f.size,4*1024*1024)).arrayBuffer()
+let h=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf))).map(b=>b.toString(16).padStart(2,'0')).join('')
+if(seen.has(h))dups++
+else seen.set(h,f.name)
+}
+$('status').textContent=`Batch: ${files.length} files (${dups} duplicate${dups===1?'':'s'} detected). Inspecting ${files[0].name}…`
+inspect(files[0])
+}
+for(let id of ['caseId','caseTags','caseNotes']){
+$(id).addEventListener('input',()=>{
+let key=data?.Hashes?.sha256;if(!key)return
+localStorage.setItem('filedna_case_'+key,JSON.stringify({id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value}))
+})
+}
+const i18n={
+en:{drop:'Drop a file here',choose:'Choose file',tools:'Tools',reset:'← New file'},
+es:{drop:'Suelta un archivo aquí',choose:'Elegir archivo',tools:'Herramientas',reset:'← Nuevo archivo'},
+fr:{drop:'Déposez un fichier ici',choose:'Choisir un fichier',tools:'Outils',reset:'← Nouveau fichier'}
+};
+function applyLang(l){
+let t=i18n[l]||i18n.en;
+let dz=$('zone')?.querySelector('h2');if(dz)dz.textContent=t.drop;
+if($('pick'))$('pick').textContent=t.choose;
+if($('toggleTools'))$('toggleTools').textContent=t.tools;
+if($('reset'))$('reset').textContent=t.reset;
+}
+const savedLang=localStorage.getItem('filedna_lang')||'en';
+$('langSel').value=savedLang;applyLang(savedLang);
+$('langSel').onchange=e=>{localStorage.setItem('filedna_lang',e.target.value);applyLang(e.target.value)};
 window.addEventListener('DOMContentLoaded',()=>setTimeout(()=>$('boot')?.classList.add('done'),650))
 </script></html>

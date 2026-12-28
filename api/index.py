@@ -45,6 +45,10 @@ class handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/manifest.json":
+            return self.reply((PKG / "manifest.json").read_bytes(), mime="application/json")
+        if path == "/sw.js":
+            return self.reply((PKG / "sw.js").read_bytes(), mime="application/javascript")
         if path == "/api/rules":
             rules_dir = ROOT / "rules"
             items = []

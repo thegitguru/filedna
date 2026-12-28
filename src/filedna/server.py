@@ -133,6 +133,10 @@ def server():
             if self.headers.get("Host") != self.server.host:
                 return self.send_error(404)
             path = urlsplit(self.path).path
+            if path == "/manifest.json":
+                return self.reply(Path(__file__).with_name("manifest.json").read_bytes(), mime="application/json")
+            if path == "/sw.js":
+                return self.reply(Path(__file__).with_name("sw.js").read_bytes(), mime="application/javascript")
             if path == "/api/rules":
                 rules_dir = Path(__file__).resolve().parent.parent.parent / "rules"
                 resolved_rules_dir = rules_dir.resolve()

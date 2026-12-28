@@ -1,8 +1,20 @@
-const CACHE = "filedna-v2";
-const ASSETS = ["/", "/manifest.json", "/api/rules"];
+const CACHE = "filedna-v4";
+const ASSETS = [
+  "/",
+  "/manifest.json",
+  "/web/css/styles.css",
+  "/web/js/app.js",
+  "/web/workers/search.worker.js",
+  "/web/workers/entropy.worker.js",
+  "/api/rules",
+];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
+  e.waitUntil(
+    caches.open(CACHE).then((c) =>
+      Promise.allSettled(ASSETS.map((url) => c.add(url)))
+    )
+  );
   self.skipWaiting();
 });
 
@@ -23,6 +35,7 @@ self.addEventListener("fetch", (e) => {
           new Response(
             JSON.stringify({
               error: "Offline mode: this operation requires the FileDNA backend.",
+              offline: true,
             }),
             { status: 503, headers: { "Content-Type": "application/json" } }
           )
@@ -31,8 +44,23 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   e.respondWith(
-    fetch(e.request).catch(() =>
-      caches.match(e.request).then((r) => r || caches.match("/"))
-    )
+    fetch(e.request)
+      .then((res) => {
+        if (res.ok && e.request.url.startsWith(self.location.origin)) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(e.request).then((r) => {
+          if (r) return r;
+          if (e.request.mode === "navigate") return caches.match("/");
+          return new Response(
+            JSON.stringify({ error: "Offline: resource not cached." }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          );
+        })
+      )
   );
 });

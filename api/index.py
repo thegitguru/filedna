@@ -62,6 +62,8 @@ class handler(BaseHTTPRequestHandler):
             return self.reply((PKG / "web" / "js" / "app.js").read_bytes(), mime="application/javascript")
         if path == "/web/workers/search.worker.js":
             return self.reply((PKG / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
+        if path == "/web/workers/entropy.worker.js":
+            return self.reply((PKG / "web" / "workers" / "entropy.worker.js").read_bytes(), mime="application/javascript")
         if path == "/api/rules":
             rules_dir = ROOT / "rules"
             items = []

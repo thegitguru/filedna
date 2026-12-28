@@ -1356,9 +1356,27 @@ def compare_files(data_a, name_a, data_b, name_b):
     meta_diffs = []
     for key in ("detected", "bytes", "entropy", "distinct_bytes"):
         if ov_a.get(key) != ov_b.get(key):
-            meta_diffs.append({"field": key, "a": ov_a.get(key), "b": ov_b.get(key)})
+            meta_diffs.append({"section": "Overview", "field": key, "a": ov_a.get(key), "b": ov_b.get(key), "status": "changed"})
     if rep_a["Hashes"]["sha256"] != rep_b["Hashes"]["sha256"]:
-        meta_diffs.append({"field": "sha256", "a": rep_a["Hashes"]["sha256"], "b": rep_b["Hashes"]["sha256"]})
+        meta_diffs.append({"section": "Hashes", "field": "sha256", "a": rep_a["Hashes"]["sha256"], "b": rep_b["Hashes"]["sha256"], "status": "changed"})
+
+    for section in ("EXIF", "PDF", "PE", "Office", "Image metadata", "Photo metadata", "Format details"):
+        sa = rep_a.get(section)
+        sb = rep_b.get(section)
+        if not isinstance(sa, dict) and not isinstance(sb, dict):
+            continue
+        da = sa if isinstance(sa, dict) else {}
+        db = sb if isinstance(sb, dict) else {}
+        for k in sorted(set(da.keys()) | set(db.keys())):
+            in_a, in_b = k in da, k in db
+            va = da.get(k)
+            vb = db.get(k)
+            if in_a and not in_b:
+                meta_diffs.append({"section": section, "field": k, "a": va, "b": None, "status": "removed"})
+            elif in_b and not in_a:
+                meta_diffs.append({"section": section, "field": k, "a": None, "b": vb, "status": "added"})
+            elif va != vb:
+                meta_diffs.append({"section": section, "field": k, "a": va, "b": vb, "status": "changed"})
 
     titles_a = {f["title"] for f in rep_a["Observations"]}
     titles_b = {f["title"] for f in rep_b["Observations"]}

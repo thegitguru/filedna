@@ -109,6 +109,13 @@ The local dashboard limits folder scans to the current user's home directory by 
 
 ---
 
+## Documentation
+
+- [Architecture & Performance Targets](docs/ARCHITECTURE.md)
+- [HTTP API Reference](docs/API.md)
+
+---
+
 ## File Retention & Processing
 
 - **Stateless processing**: Uploaded files are analyzed in memory and are not stored or logged on the server.

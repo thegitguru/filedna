@@ -142,6 +142,8 @@ def server():
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "js" / "app.js").read_bytes(), mime="application/javascript")
             if path == "/web/workers/search.worker.js":
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
+            if path == "/web/workers/entropy.worker.js":
+                return self.reply((Path(__file__).resolve().parent.parent / "web" / "workers" / "entropy.worker.js").read_bytes(), mime="application/javascript")
             if path == "/api/rules":
                 rules_dir = Path(__file__).resolve().parent.parent.parent / "rules"
                 resolved_rules_dir = rules_dir.resolve()

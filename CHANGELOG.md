@@ -3,6 +3,21 @@
 All notable changes to FileDNA are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-12-28 — UI Refinement, Localization & User Experience Update
+
+### Added
+- Dynamic `#toolsDrawer` grid (`cols-3` for hosted mode with 3 equal cards; `cols-4` for local mode with 4 equal cards) with responsive tablet/mobile breakpoints.
+- Independent 2-column CSS masonry layout (`column-count: 2`) for `#sections.cards` so collapsing/expanding cards immediately reclaims whitespace.
+- Separate **Coverage** badge (`Complete`, `Partial`, `Unavailable`, `Failed`) and accurate risk wording (`No findings detected`, `No findings detected in completed checks`, `Analysis unavailable`, `Analysis failed`).
+- Human-readable Evidence Timeline labels (`Report Generated`, `File Last Modified`) preserving raw field keys in tooltips.
+- Brand SVG icon, Open Graph metadata, Skip to Content link, Back to Top button, and structured footer (`Developed by Aryan Verma · Open Source · MIT License`).
+- Dynamic `document.documentElement.lang` updates on language switch across all 9 languages (`56` keys each = `504` strings).
+- Bumped service worker cache to `filedna-v7`.
+
+### Changed
+- Improved typography hierarchy (`clamp(28px, 4vw, 40px)` hero, `15px` body, clean sans-serif paragraphs/footer).
+- Added `scroll-margin-top: 72px` so sticky headers never obscure scrolled anchors.
+
 ## [1.0.1] - 2026-12-28 — Reliability, Accuracy & Distribution Update
 
 ### Added

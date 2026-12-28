@@ -13,7 +13,7 @@ from src.filedna.decoders import inspect
 
 class TestV101Quality(unittest.TestCase):
     def test_version_synchronized_across_sources(self):
-        self.assertEqual(__version__, "1.0.1")
+        self.assertEqual(__version__, "1.0.2")
         self.assertEqual(capabilities(local_mode=True)["version"], __version__)
         self.assertEqual(capabilities(local_mode=False)["version"], __version__)
         cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")

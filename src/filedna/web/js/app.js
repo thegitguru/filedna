@@ -41,13 +41,22 @@ for(let [k,v] of Object.entries({'Detected type':o.detected,'Bytes':o.bytes.toLo
 $('notes').replaceChildren()
 let sum=data.Summary||{overall_risk:'none',counts:{high:0,medium:0,low:0},items:data.Observations||[]}
 let ex=$('execSummary')
+let cov=data.Coverage||{status:'Complete',unavailable:[]}
+let covStatus=String(cov.status||'Complete')
 if(ex){
 let risk=String(sum.overall_risk||'none').toLowerCase()
+let totalFindings=(sum.counts?.high||0)+(sum.counts?.medium||0)+(sum.counts?.low||0)
 let riskCls=['high','medium','low','none'].includes(risk)?'risk-'+risk:'risk-none'
+let statusLabel='No findings detected'
+if(covStatus==='Unavailable')statusLabel='Analysis unavailable'
+else if(covStatus==='Failed')statusLabel='Analysis failed'
+else if(totalFindings>0)statusLabel=`${risk.toUpperCase()} risk (${totalFindings} finding${totalFindings===1?'':'s'})`
+else if(covStatus==='Partial')statusLabel='No findings detected in completed checks'
 ex.hidden=false;ex.replaceChildren()
 let row=document.createElement('div');row.className='exec-row'
-let badge=document.createElement('span');badge.className='risk-pill '+riskCls;badge.textContent='Risk: '+risk.toUpperCase()
-row.append(badge)
+let badge=document.createElement('span');badge.className='risk-pill '+riskCls;badge.textContent=statusLabel
+let covBadge=document.createElement('span');covBadge.className='risk-pill '+(covStatus==='Complete'?'risk-none':covStatus==='Failed'?'risk-high':'risk-low');covBadge.textContent='Coverage: '+covStatus
+row.append(badge,covBadge)
 for(let [lbl,val] of [['Type',o.detected],['Size',o.bytes.toLocaleString()+' B'],['Entropy',o.entropy+'/8'],['High',sum.counts?.high||0],['Medium',sum.counts?.medium||0],['Low',sum.counts?.low||0]]){
 let sp=document.createElement('span');let st=document.createElement('strong');st.textContent=lbl+': ';sp.append(st,document.createTextNode(String(val)));row.append(sp)
 }
@@ -55,7 +64,6 @@ ex.append(row)
 }
 let covBox=$('coverageBox')
 if(covBox){
-let cov=data.Coverage||{status:'Complete',unavailable:[]}
 if((cov.unavailable||[]).length){
 covBox.hidden=false;covBox.replaceChildren()
 el(covBox,'strong','Analysis Coverage: '+cov.status+' (Unavailable analyzers did not affect file risk)')
@@ -482,6 +490,14 @@ $('scanCsv').onclick=()=>{let csv='file,type,bytes,entropy,risk,findings\n'+rows
 $('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+table.outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
 }
 if(!window.__FILEDNA__.localMode){$('scanFolderCard').style.display='none';$('yaraName').style.display='none';$('saveYara').style.display='none';$('yaraText').style.display='none';let yp=$('yaraCard')?.querySelector('p');if(yp)yp.textContent='View built-in .yar rules in rules/ (read-only in hosted mode).'}
+function updateToolsGrid(){
+let drawer=$('toolsDrawer');if(!drawer)return
+let visible=[...drawer.children].slice(1).filter(c=>c.style.display!=='none').length
+drawer.classList.remove('cols-3','cols-4')
+if(visible===3)drawer.classList.add('cols-3')
+else if(visible>=4)drawer.classList.add('cols-4')
+}
+updateToolsGrid()
 $('runScan').onclick=async()=>{
 if(!window.__FILEDNA__.localMode)return
 let p=$('folderPath').value.trim();if(!p)return
@@ -761,14 +777,21 @@ el(hdr,'strong',`Evidence Timeline (${events.length})`)
 let filt=document.createElement('input');filt.type='search';filt.placeholder='Filter timestamps…';filt.style.cssText='width:180px;font-size:12px'
 hdr.append(filt);box.append(hdr)
 let ul=document.createElement('ul');ul.className='tl-list';box.append(ul)
+const TL_LABELS={
+'Overview.generated_utc':'Report Generated',
+'Overview.browser_modified_utc':'File Last Modified',
+'Overview.created':'Created',
+'Overview.modified':'Modified',
+}
 const draw=q=>{
 ul.replaceChildren()
 let ql=String(q||'').toLowerCase()
 for(let ev of events){
-if(ql&&!ev.source.toLowerCase().includes(ql)&&!ev.raw.toLowerCase().includes(ql))continue
+let friendly=TL_LABELS[ev.source]||ev.source
+if(ql&&!ev.source.toLowerCase().includes(ql)&&!friendly.toLowerCase().includes(ql)&&!ev.raw.toLowerCase().includes(ql))continue
 let li=document.createElement('li');li.className='tl-item'
 let tsEl=document.createElement('span');tsEl.className='tl-ts';tsEl.textContent=new Date(ev.ts).toISOString().replace('T',' ').replace('.000Z',' UTC')
-let info=document.createElement('span');el(info,'code',ev.source);info.append(document.createTextNode(' — '+ev.raw))
+let info=document.createElement('span');let lbl=el(info,'strong',friendly);lbl.title=ev.source;info.append(document.createTextNode(' — '+ev.raw))
 li.append(tsEl,info);ul.append(li)
 }
 }
@@ -882,6 +905,7 @@ saveCaseRecord(data?.Hashes?.sha256,{id:$('caseId').value,tags:$('caseTags').val
 })
 }
 function applyLang(l){
+document.documentElement.lang=l||'en';
 let t=i18n[l]||i18n.en;
 let h1=$('home')?.querySelector('h1');if(h1)h1.textContent=t.tagline;
 let sub=$('home')?.querySelector('div>p');if(sub)sub.textContent=t.subtitle;
@@ -936,7 +960,8 @@ if(!navigator.onLine){$('status').textContent='Offline mode: in-browser image to
 else if($('status').textContent.startsWith('Offline mode:')){$('status').textContent=''}
 }
 window.addEventListener('online',updateOnlineState);window.addEventListener('offline',updateOnlineState);updateOnlineState();
-if($('modeBadge'))$('modeBadge').textContent='v'+(window.__FILEDNA__.version||'1.0.0')+' · '+(window.__FILEDNA__.localMode?'LOCAL':'CLOUD');
+if($('backToTop'))$('backToTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
+if($('modeBadge'))$('modeBadge').textContent='v'+(window.__FILEDNA__.version||'1.0.2')+' · '+(window.__FILEDNA__.localMode?'LOCAL':'CLOUD');
 $('trySample').onclick=()=>{
 let sample=new File(['FileDNA Sample Artifact\nhttps://example.com/indicator\nUser-Agent: FileDNA/1.0\n'], 'sample_artifact.txt', {type:'text/plain'});
 inspect(sample);

@@ -1,4 +1,4 @@
-const CACHE = "filedna-v6";
+const CACHE = "filedna-v7";
 const ASSETS = [
   "/",
   "/manifest.json",

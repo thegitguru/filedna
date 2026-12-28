@@ -11,9 +11,14 @@ const ASSETS = [
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) =>
-      Promise.allSettled(ASSETS.map((url) => c.add(url)))
-    )
+    caches.open(CACHE).then(async (c) => {
+      const results = await Promise.allSettled(ASSETS.map((url) => c.add(url)));
+      results.forEach((res, i) => {
+        if (res.status === "rejected") {
+          console.warn("[FileDNA SW] Failed to cache:", ASSETS[i], res.reason);
+        }
+      });
+    })
   );
   self.skipWaiting();
 });

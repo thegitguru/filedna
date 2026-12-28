@@ -392,7 +392,8 @@ $('fileA').onchange=e=>{cmpA=e.target.files[0]||null;$('nameA').textContent=cmpA
 $('fileB').onchange=e=>{cmpB=e.target.files[0]||null;$('nameB').textContent=cmpB?cmpB.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
 $('runCompare').onclick=async()=>{
 if(!cmpA||!cmpB)return
-if(cmpA.size+cmpB.size>window.__FILEDNA__.maxUpload){$('compareOut').textContent=`Combined file size exceeds ${window.__FILEDNA__.maxUploadLabel}.`;return}
+const MULTIPART_OVERHEAD=65536
+if(cmpA.size+cmpB.size+MULTIPART_OVERHEAD>window.__FILEDNA__.maxUpload){$('compareOut').textContent=`Combined file size (including multipart overhead) exceeds ${window.__FILEDNA__.maxUploadLabel}.`;return}
 $('compareOut').textContent='Comparing…'
 try{
 let fd=new FormData();fd.append('file_a',cmpA,cmpA.name);fd.append('file_b',cmpB,cmpB.name)
@@ -790,6 +791,7 @@ if(hTxt)hTxt.textContent=`Hashing ${name}: ${pct}%`
 if(hBar)hBar.value=pct
 },signal)
 let dups=0
+const resultCache=new Map()
 for(let i=0;i<fileList.length;i++){
 if(signal.aborted)throw new DOMException('Cancelled','AbortError')
 let f=fileList[i]
@@ -808,7 +810,10 @@ if(isDup)dups++
 if(aTxt)aTxt.textContent=`Analysis ${i+1}/${fileList.length}: ${f.name}`
 if(aBar)aBar.value=Math.round((i/fileList.length)*100)
 let row={name:f.name,bytes:f.size,sha256:fh,duplicate:isDup,type:'—',risk:'—',findings:0,status:`Skipped (over ${window.__FILEDNA__.maxUploadLabel})`,file:f}
-if(f.size<=window.__FILEDNA__.maxUpload){
+if(isDup&&resultCache.has(fh)){
+let cached=resultCache.get(fh)
+row.type=cached.type;row.risk=cached.risk;row.findings=cached.findings;row.status='Duplicate (reused)'
+}else if(f.size<=window.__FILEDNA__.maxUpload){
 try{
 let r=await fetch('/api',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'X-Name':encodeURIComponent(f.name)},body:f,signal})
 let d=await r.json()
@@ -817,6 +822,7 @@ row.type=d.Overview?.detected||'Unknown'
 row.risk=d.Summary?.overall_risk||'none'
 row.findings=d.Summary?.total||0
 row.status=isDup?'Duplicate':'Analyzed'
+resultCache.set(fh,{type:row.type,risk:row.risk,findings:row.findings})
 }catch(e){
 if(e.name==='AbortError')throw e
 row.status='Error: '+e.message

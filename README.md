@@ -88,13 +88,16 @@ The local dashboard limits folder scans to the current user's home directory by 
 ```text
 ├── api/index.py          # Vercel Python serverless entrypoint
 ├── src/filedna/
-│   ├── checks.py         # Signatures, security checks, parasitic detection, C2PA, YARA, MITRE, XOR-PE, blocklist
-│   ├── decoders.py       # Format decoders, subprocess isolation, metadata summary, compare, HTML/STIX export
-│   ├── server.py         # Local HTTP server & API endpoints
-│   ├── http_common.py    # Shared HTTP validation, URL fetch and scan-root policy
-│   ├── av_scanner.py     # Optional local Defender / ClamAV scanner
-│   ├── photo.py          # Image forensics (ELA, noise, clone, bitplane, ghost, stereogram, histogram, ICC)
-│   └── dashboard.html    # Forensic dark-mode web UI
+│   ├── core/http_common.py       # Shared HTTP validation, URL fetch, capabilities & scan-root policy
+│   ├── analyzers/checks.py       # Signatures, security checks, parasitic detection, C2PA, YARA, MITRE, XOR-PE, blocklist
+│   ├── decoders/                 # Format decoders, subprocess isolation, metadata summary, compare, HTML/STIX export
+│   ├── imaging/photo.py          # Image forensics (ELA, noise, clone, bitplane, ghost, stereogram, histogram, ICC)
+│   ├── services/server.py        # Local HTTP server & API endpoints
+│   ├── services/av_scanner.py    # Optional local Defender / ClamAV scanner
+│   ├── web/                      # Modular CSS, JS, Web Workers, and locales
+│   ├── dashboard.html            # Forensic dark/light-mode web UI shell
+│   ├── manifest.json             # PWA manifest
+│   └── sw.js                     # Offline service worker
 ├── rules/starter.yar     # Starter YARA rules
 ├── filedna.py            # CLI entrypoint
 ├── requirements.txt      # Core & optional forensic dependencies

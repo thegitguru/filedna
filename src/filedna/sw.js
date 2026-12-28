@@ -1,9 +1,22 @@
-const CACHE = "filedna-v4";
+const CACHE = "filedna-v5";
 const ASSETS = [
   "/",
   "/manifest.json",
   "/web/css/styles.css",
   "/web/js/app.js",
+  "/web/js/utils.js",
+  "/web/js/storage.js",
+  "/web/js/api.js",
+  "/web/js/upload.js",
+  "/web/js/integrity.js",
+  "/web/js/batch.js",
+  "/web/js/comparison.js",
+  "/web/js/imaging.js",
+  "/web/js/hexviewer.js",
+  "/web/js/search.js",
+  "/web/js/reports.js",
+  "/web/js/cases.js",
+  "/web/js/localization.js",
   "/web/workers/search.worker.js",
   "/web/workers/entropy.worker.js",
   "/api/rules",

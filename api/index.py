@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import sys
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -62,6 +63,12 @@ class handler(BaseHTTPRequestHandler):
             return self.reply((PKG / "web" / "css" / "styles.css").read_bytes(), mime="text/css")
         if path == "/web/js/app.js":
             return self.reply((PKG / "web" / "js" / "app.js").read_bytes(), mime="application/javascript")
+        if re.fullmatch(r"/web/js/[A-Za-z0-9_.-]+\.js", path):
+            js_dir = (PKG / "web" / "js").resolve()
+            target = (js_dir / path.rsplit("/", 1)[-1]).resolve()
+            if target.parent == js_dir and target.is_file() and not target.is_symlink():
+                return self.reply(target.read_bytes(), mime="application/javascript")
+            return self.reply(json.dumps({"error": "Not found"}).encode(), 404)
         if path == "/web/workers/search.worker.js":
             return self.reply((PKG / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
         if path == "/web/workers/entropy.worker.js":

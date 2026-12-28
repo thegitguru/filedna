@@ -143,6 +143,12 @@ def server():
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "css" / "styles.css").read_bytes(), mime="text/css")
             if path == "/web/js/app.js":
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "js" / "app.js").read_bytes(), mime="application/javascript")
+            if re.fullmatch(r"/web/js/[A-Za-z0-9_.-]+\.js", path):
+                js_dir = (Path(__file__).resolve().parent.parent / "web" / "js").resolve()
+                target = (js_dir / path.rsplit("/", 1)[-1]).resolve()
+                if target.parent == js_dir and target.is_file() and not target.is_symlink():
+                    return self.reply(target.read_bytes(), mime="application/javascript")
+                return self.send_error(404)
             if path == "/web/workers/search.worker.js":
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
             if path == "/web/workers/entropy.worker.js":

@@ -1,4 +1,15 @@
-const $=id=>document.getElementById(id)
+import { $, el } from './utils.js'
+import { apiFetch } from './api.js'
+import { MULTIPART_OVERHEAD } from './upload.js'
+import { sha256File } from './integrity.js'
+import { RISK_ORDER, detectBatchDuplicates } from './batch.js'
+import { LOCAL_PHOTO_MODES } from './imaging.js'
+import { formatHexPage } from './hexviewer.js'
+import { runSearchWorker } from './search.js'
+import { buildBatchCsv, exportBatchJson, triggerPrintPdf } from './reports.js'
+import { clearAllCases, exportAllCases, loadCaseRecord, saveCaseRecord } from './cases.js'
+import { i18n } from './localization.js'
+window.$ = $
 let source,data,busy=false,position=0
 const zone=$('zone')
 $('pick').onclick=()=>$('file').click()
@@ -8,7 +19,6 @@ window.ondrop=e=>e.preventDefault()
 zone.ondragover=e=>{e.preventDefault();zone.classList.add('over')}
 zone.ondragleave=()=>zone.classList.remove('over')
 zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');handleFiles(e.dataTransfer.files)}
-function el(p,t,v){let a=document.createElement(t);a.textContent=v;p.append(a);return a}
 async function inspect(f,info){
 if(!f||busy)return
 $('file').value=''
@@ -166,10 +176,7 @@ let f=source
 position=Math.max(0,Math.min(Math.trunc(n)||0,f.size-1));let start=position
 let buf=new Uint8Array(await f.slice(start,start+512).arrayBuffer())
 if(source!==f||position!==start)return
-let lines=[]
-for(let i=0;i<buf.length;i+=16){let a=[...buf.slice(i,i+16)]
-lines.push((i+start).toString(16).padStart(8,'0')+'   '+a.map(v=>v.toString(16).padStart(2,'0')).join(' ').padEnd(48)+'  '+a.map(v=>v>=32&&v<127?String.fromCharCode(v):'.').join(''))}
-$('offset').value=start;$('hex').textContent=lines.join('\n')||'Empty file';$('hex').scrollTop=0
+$('offset').value=start;$('hex').textContent=formatHexPage(buf,start);$('hex').scrollTop=0
 $('prev').disabled=!start;$('next').disabled=start+512>=f.size
 $('range').textContent=f.size?'Bytes '+(start+1)+'–'+(start+buf.length)+' of '+f.size:'0 bytes'}
 $('go').onclick=()=>page(+$('offset').value)
@@ -271,8 +278,7 @@ let q={mode}
 for(let f of $('options').querySelectorAll('input'))q[f.name]=+f.value
 $('hint').textContent='Preparing view…';$('exportView').disabled=true
 try{
-const localModes=new Set(['original','red','green','blue','alpha','bitplane','adjust','edges','hidden','histogram'])
-if(localModes.has(q.mode)){
+if(LOCAL_PHOTO_MODES.has(q.mode)){
 let local=await renderLocalPhoto(q)
 if(local){
 if(ticket!==t)return
@@ -392,7 +398,6 @@ $('fileA').onchange=e=>{cmpA=e.target.files[0]||null;$('nameA').textContent=cmpA
 $('fileB').onchange=e=>{cmpB=e.target.files[0]||null;$('nameB').textContent=cmpB?cmpB.name:'None';$('runCompare').disabled=!(cmpA&&cmpB)}
 $('runCompare').onclick=async()=>{
 if(!cmpA||!cmpB)return
-const MULTIPART_OVERHEAD=65536
 if(cmpA.size+cmpB.size+MULTIPART_OVERHEAD>window.__FILEDNA__.maxUpload){$('compareOut').textContent=`Combined file size (including multipart overhead) exceeds ${window.__FILEDNA__.maxUploadLabel}.`;return}
 $('compareOut').textContent='Comparing…'
 try{
@@ -475,21 +480,6 @@ let d=await res.json();if(!res.ok)throw Error(d.error)
 scanData=d.files||[];scanTruncated=Boolean(d.truncated);renderScanTable()
 }catch(e){$('scanOut').textContent='Scan failed: '+e.message}
 }
-async function apiFetch(url,opts,errEl){
-let target=errEl||$('status')
-try{
-let res=await fetch(url,opts)
-if(!res.ok){
-let msg='HTTP '+res.status
-try{let j=await res.json();if(j&&j.error)msg=j.error}catch(_){}
-throw Error(msg)
-}
-return res
-}catch(e){
-if(target){target.textContent='Request failed: '+e.message}
-throw e
-}
-}
 async function refreshYara(){
 let list=$('yaraList')
 try{
@@ -509,14 +499,6 @@ try{
 await apiFetch('/api/rules',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'Content-Type':'application/json'},body:JSON.stringify({name,content})},$('yaraList'))
 refreshYara()
 }catch(_){}
-}
-function runSearchWorker(msg){
-return new Promise((resolve,reject)=>{
-const w=new Worker('/web/workers/search.worker.js');
-w.onmessage=ev=>{w.terminate();ev.data.ok?resolve(ev.data):reject(Error(ev.data.error))};
-w.onerror=ev=>{w.terminate();reject(Error(ev.message||'Worker error'))};
-w.postMessage(msg);
-});
 }
 $('hexFindBtn').onclick=async()=>{
 if(!source)return
@@ -625,94 +607,12 @@ let f=e.dataTransfer?.files?.[0]
 if(f&&/\.(sha256|sha1|md5|txt)$/i.test(f.name)){e.preventDefault();e.stopPropagation();parseManifestFile(f)}
 })
 }
-$('printPdf').onclick=()=>{
-let prev=document.title
-if(source?.name)document.title='FileDNA-'+source.name+'-report'
-window.print()
-setTimeout(()=>{document.title=prev},500)
-};
+$('printPdf').onclick=()=>triggerPrintPdf(source?.name);
 $('bars').onclick=e=>{
 let idx=[...$('bars').children].indexOf(e.target);
 if(idx>=0&&source){let off=Math.floor((idx/64)*source.size);$('offset').value=off;page(off);$('raw').scrollIntoView({behavior:'smooth'})}
 };
-// Streaming FIPS 180-4 SHA-256 hasher (constant memory, chunk-based)
-class Sha256Stream{
-constructor(){
-this.h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19])
-this.k=Sha256Stream.K||(Sha256Stream.K=new Uint32Array([
-0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]))
-this.buf=new Uint8Array(64);this.bufLen=0;this.bytes=0;this.w=new Uint32Array(64)
-}
-_compress(block,off){
-const w=this.w,k=this.k,h=this.h
-for(let i=0;i<16;i++)w[i]=(block[off+i*4]<<24)|(block[off+i*4+1]<<16)|(block[off+i*4+2]<<8)|block[off+i*4+3]
-for(let i=16;i<64;i++){
-const a=w[i-15],b=w[i-2]
-const s0=((a>>>7)|(a<<25))^((a>>>18)|(a<<14))^(a>>>3)
-const s1=((b>>>17)|(b<<15))^((b>>>19)|(b<<13))^(b>>>10)
-w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0
-}
-let [a,b,c,d,e,f,g,hh]=h
-for(let i=0;i<64;i++){
-const S1=((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7))
-const ch=(e&f)^((~e)&g)
-const t1=(hh+S1+ch+k[i]+w[i])>>>0
-const S0=((a>>>2)|(a<<30))^((a>>>13)|(a<<19))^((a>>>22)|(a<<10))
-const maj=(a&b)^(a&c)^(b&c)
-const t2=(S0+maj)>>>0
-hh=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0
-}
-h[0]=(h[0]+a)>>>0;h[1]=(h[1]+b)>>>0;h[2]=(h[2]+c)>>>0;h[3]=(h[3]+d)>>>0
-h[4]=(h[4]+e)>>>0;h[5]=(h[5]+f)>>>0;h[6]=(h[6]+g)>>>0;h[7]=(h[7]+hh)>>>0
-}
-update(chunk){
-this.bytes+=chunk.length
-let pos=0
-if(this.bufLen>0){
-const take=Math.min(64-this.bufLen,chunk.length)
-this.buf.set(chunk.subarray(0,take),this.bufLen)
-this.bufLen+=take;pos+=take
-if(this.bufLen===64){this._compress(this.buf,0);this.bufLen=0}
-}
-while(pos+64<=chunk.length){this._compress(chunk,pos);pos+=64}
-if(pos<chunk.length){this.buf.set(chunk.subarray(pos),0);this.bufLen=chunk.length-pos}
-}
-hex(){
-const bits=this.bytes*8
-this.buf[this.bufLen++]=0x80
-if(this.bufLen>56){this.buf.fill(0,this.bufLen);this._compress(this.buf,0);this.bufLen=0}
-this.buf.fill(0,this.bufLen,56)
-const hi=Math.floor(bits/0x100000000),lo=bits>>>0
-const dv=new DataView(this.buf.buffer);dv.setUint32(56,hi,false);dv.setUint32(60,lo,false)
-this._compress(this.buf,0)
-return Array.from(this.h).map(v=>v.toString(16).padStart(8,'0')).join('')
-}
-}
-async function sha256File(file,onProgress,signal){
-const CHUNK=1024*1024,hasher=new Sha256Stream()
-const total=file.size||1
-for(let pos=0;pos<file.size;pos+=CHUNK){
-if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
-const end=Math.min(file.size,pos+CHUNK)
-const chunk=new Uint8Array(await file.slice(pos,end).arrayBuffer())
-hasher.update(chunk)
-if(onProgress)onProgress(Math.min(100,Math.round((end/total)*100)))
-}
-return hasher.hex()
-}
-async function sha256Hex(buf){
-return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf))).map(b=>b.toString(16).padStart(2,'0')).join('')
-}
 let batchResults=[],batchSort={key:'name',asc:true},batchAbort=null;
-const PARTIAL_BYTES=4*1024*1024
-const RISK_ORDER={high:3,medium:2,low:1,none:0,'—':-1}
 function renderBatchTable(){
 let tbl=document.createElement('table');tbl.style.cssText='width:100%;border-collapse:collapse;font-size:12px'
 let cols=[['name','File'],['status','Status'],['type','Type'],['risk','Risk'],['findings','Findings'],['sha256','SHA-256']]
@@ -743,31 +643,6 @@ let td=tr.insertCell();td.style.cssText='padding:6px;border-bottom:1px solid var
 let btn=document.createElement('button');btn.textContent='Inspect';btn.onclick=()=>inspect(r.file);td.append(btn)
 }
 $('batchTable').replaceChildren(tbl)
-}
-async function detectBatchDuplicates(fileList,onHashProgress,signal){
-const bySize=new Map(),dupFlags=new Map()
-for(let f of fileList){let g=bySize.get(f.size)||[];g.push(f);bySize.set(f.size,g)}
-const fullHashes=new Map()
-for(let [sz,grp] of bySize){
-if(grp.length<2)continue
-const byPartial=new Map()
-for(let f of grp){
-if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
-const pkey=sz<=PARTIAL_BYTES?'full':await sha256Hex(await f.slice(0,PARTIAL_BYTES).arrayBuffer())
-const pg=byPartial.get(pkey)||[];pg.push(f);byPartial.set(pkey,pg)
-}
-for(let pg of byPartial.values()){
-if(pg.length<2)continue
-const seen=new Set()
-for(let f of pg){
-const fh=await sha256File(f,pct=>onHashProgress&&onHashProgress(f.name,pct),signal)
-fullHashes.set(f,fh)
-if(seen.has(fh))dupFlags.set(f,true)
-else seen.add(fh)
-}
-}
-}
-return {fullHashes,dupFlags}
 }
 if($('batchCancel'))$('batchCancel').onclick=()=>{if(batchAbort){batchAbort.abort();batchAbort=null;$('batchCancel').hidden=true;$('status').textContent='Batch cancelled.'}}
 async function handleFiles(files){
@@ -842,8 +717,8 @@ else{$('status').textContent='Batch error: '+e.message}
 batchAbort=null
 if($('batchCancel'))$('batchCancel').hidden=true
 }
-$('batchJson').onclick=()=>{let a=document.createElement('a');a.download='filedna-batch.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(batchResults.map(({file,...rest})=>rest),null,2)],{type:'application/json'}));a.click()}
-$('batchCsv').onclick=()=>{let lines=['name,status,type,risk,findings,bytes,sha256',...batchResults.map(r=>[r.name,r.status,r.type,r.risk,r.findings,r.bytes,r.sha256].map(x=>`"${String(x).replace(/"/g,'""')}"`).join(','))];let a=document.createElement('a');a.download='filedna-batch.csv';a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.click()}
+$('batchJson').onclick=()=>exportBatchJson(batchResults)
+$('batchCsv').onclick=()=>{let a=document.createElement('a');a.download='filedna-batch.csv';a.href=URL.createObjectURL(new Blob([buildBatchCsv(batchResults)],{type:'text/csv'}));a.click()}
 }
 function collectTimestamps(obj,prefix='',out=[]){
 if(!obj||typeof obj!=='object')return out
@@ -954,16 +829,11 @@ let gm=document.createElement('a');gm.href=`https://maps.google.com/?q=${gps.lat
 row.append(osm,gm);box.append(row)
 }
 function restoreCaseNotes(){
-let key=data?.Hashes?.sha256;if(!key)return
-let saved=localStorage.getItem('filedna_case_'+key)
-if(!saved)return
-try{
-let obj=JSON.parse(saved)
+let obj=loadCaseRecord(data?.Hashes?.sha256);if(!obj)return
 $('caseId').value=obj.id||''
 $('caseTags').value=obj.tags||''
 $('caseNotes').value=obj.notes||''
 if($('casePersist'))$('casePersist').checked=true
-}catch(_){}
 }
 function renderPhase3(){
 renderTimeline()
@@ -972,10 +842,7 @@ renderGpsCard()
 restoreCaseNotes()
 }
 if($('exportCases'))$('exportCases').onclick=()=>{
-let cases={}
-for(let k of Object.keys(localStorage)){
-if(k.startsWith('filedna_case_')){try{cases[k]=JSON.parse(localStorage.getItem(k))}catch(_){}}
-}
+let cases=exportAllCases()
 let a=document.createElement('a');a.download='filedna-cases.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(cases,null,2)],{type:'application/json'}));a.click()
 $('toast').textContent=`Exported ${Object.keys(cases).length} saved case(s).`
 }
@@ -992,22 +859,16 @@ $('toast').textContent=`Imported ${count} case(s).`
 }catch(err){$('toast').textContent='Import failed: '+err.message}
 }
 $('clearSavedCases').onclick=()=>{
-for(let k of Object.keys(localStorage)){if(k.startsWith('filedna_case_'))localStorage.removeItem(k)}
+clearAllCases()
 $('caseId').value='';$('caseTags').value='';$('caseNotes').value='';
 $('toast').textContent='Cleared all locally saved case notes.'
 };
 for(let id of ['caseId','caseTags','caseNotes']){
 $(id).addEventListener('input',()=>{
 if(!$('casePersist').checked)return
-let key=data?.Hashes?.sha256;if(!key)return
-localStorage.setItem('filedna_case_'+key,JSON.stringify({id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value}))
+saveCaseRecord(data?.Hashes?.sha256,{id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value})
 })
 }
-const i18n={
-en:{drop:'Drop a file here',choose:'Choose file',tools:'Tools',reset:'← New file'},
-es:{drop:'Suelta un archivo aquí',choose:'Elegir archivo',tools:'Herramientas',reset:'← Nuevo archivo'},
-fr:{drop:'Déposez un fichier ici',choose:'Choisir un fichier',tools:'Outils',reset:'← Nouveau fichier'}
-};
 function applyLang(l){
 let t=i18n[l]||i18n.en;
 let dz=$('zone')?.querySelector('h2');if(dz)dz.textContent=t.drop;

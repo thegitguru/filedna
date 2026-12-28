@@ -80,6 +80,12 @@ class handler(BaseHTTPRequestHandler):
             return self.reply((PKG / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
         if path == "/web/workers/entropy.worker.js":
             return self.reply((PKG / "web" / "workers" / "entropy.worker.js").read_bytes(), mime="application/javascript")
+        if re.fullmatch(r"/examples/[A-Za-z0-9_.-]+", path):
+            ex_dir = (ROOT / "examples").resolve()
+            target = (ex_dir / path.rsplit("/", 1)[-1]).resolve()
+            if target.parent == ex_dir and target.is_file() and not target.is_symlink():
+                return self.reply(target.read_bytes(), mime="application/octet-stream")
+            return self.reply(json.dumps({"error": "Not found"}).encode(), 404)
         if path == "/api/rules":
             rules_dir = ROOT / "rules"
             items = []

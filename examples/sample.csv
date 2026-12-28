@@ -1,0 +1,3 @@
+timestamp_utc,filename,format,bytes,notes
+2026-12-28T12:00:00Z,sample_artifact.txt,Text,78,Harmless demo row
+2026-12-28T12:05:00Z,sample.png,PNG,412,Synthetic gradient image

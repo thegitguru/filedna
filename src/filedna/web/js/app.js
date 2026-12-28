@@ -966,4 +966,16 @@ $('trySample').onclick=()=>{
 let sample=new File(['FileDNA Sample Artifact\nhttps://example.com/indicator\nUser-Agent: FileDNA/1.0\n'], 'sample_artifact.txt', {type:'text/plain'});
 inspect(sample);
 };
+if($('sampleGallery')){
+for(let btn of $('sampleGallery').querySelectorAll('button[data-sample]')){
+btn.onclick=async()=>{
+let name=btn.dataset.sample
+try{
+let res=await apiFetch('/examples/'+encodeURIComponent(name))
+let blob=await res.blob()
+inspect(new File([blob],name,{type:blob.type||'application/octet-stream'}))
+}catch(e){$('toast').textContent='Sample load failed: '+e.message}
+}
+}
+}
 window.addEventListener('DOMContentLoaded',()=>setTimeout(()=>$('boot')?.classList.add('done'),650))

@@ -157,6 +157,12 @@ def server(host=None, port=None):
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "workers" / "search.worker.js").read_bytes(), mime="application/javascript")
             if path == "/web/workers/entropy.worker.js":
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "workers" / "entropy.worker.js").read_bytes(), mime="application/javascript")
+            if re.fullmatch(r"/examples/[A-Za-z0-9_.-]+", path):
+                ex_dir = (Path(__file__).resolve().parent.parent.parent.parent / "examples").resolve()
+                target = (ex_dir / path.rsplit("/", 1)[-1]).resolve()
+                if target.parent == ex_dir and target.is_file() and not target.is_symlink():
+                    return self.reply(target.read_bytes(), mime="application/octet-stream")
+                return self.send_error(404)
             if path == "/api/rules":
                 rules_dir = Path(__file__).resolve().parent.parent.parent / "rules"
                 resolved_rules_dir = rules_dir.resolve()
@@ -171,15 +177,25 @@ def server(host=None, port=None):
                 return self.send_error(404)
             self.reply(page, mime="text/html")
 
+        def _drain_small_body(self, limit=65536):
+            try:
+                cl = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return
+            if 0 < cl <= limit:
+                self.rfile.read(cl)
+
         def do_POST(self):
             if (
                 self.headers.get("Host") != self.server.host
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or self.headers.get("X-FileDNA") != token
             ):
+                self._drain_small_body()
                 return self.send_error(403)
             path = urlsplit(self.path).path
             if path not in ("/api", "/api/extract", "/api/compare", "/api/scan-folder", "/api/export-html", "/api/rules", "/api/fetch-url"):
+                self._drain_small_body()
                 return self.send_error(404)
             try:
                 length = int(self.headers["Content-Length"])

@@ -753,28 +753,49 @@ def details(data, kind, r, findings):
                     if isinstance(val, (bytes, bytearray)):
                         cleaned = bytes(val).replace(b"\x00", b"").strip()
                         if not cleaned:
-                            return "Unavailable"
+                            return "Not available"
                         if cleaned.startswith(b"ASCII"):
                             cleaned = cleaned[5:].strip()
-                        try:
-                            txt = cleaned.decode("utf-8", errors="ignore").strip()
-                            return txt if txt and all(32 <= ord(c) < 127 for c in txt) else cleaned.hex(" ")
-                        except Exception:
-                            return cleaned.hex(" ")
+                        txt = cleaned.decode("utf-8", errors="ignore").strip()
+                        return txt if txt and all(32 <= ord(c) < 127 for c in txt) else cleaned.hex(" ")
                     s = str(val).strip()
-                    return s if s else "Unavailable"
+                    return s if s else "Not available"
+
+                def _structured_raw(val):
+                    if isinstance(val, (bytes, bytearray)):
+                        b = bytes(val)
+                        return {
+                            "type": "bytes",
+                            "length": len(b),
+                            "hex": b.hex(" ") if b else "",
+                            "all_zero": not any(b),
+                        }
+                    if isinstance(val, (tuple, list)):
+                        return [_structured_raw(x) for x in val]
+                    if hasattr(val, "numerator") and hasattr(val, "denominator"):
+                        if val.denominator == 0:
+                            return {"type": "rational", "numerator": int(val.numerator), "denominator": 0, "valid": False}
+                        f = _safe_num(val)
+                        if f is None:
+                            return {"type": "rational", "valid": False}
+                        return {"type": "rational", "numerator": int(val.numerator), "denominator": int(val.denominator), "value": f, "valid": True}
+                    if isinstance(val, float):
+                        return val if math.isfinite(val) else {"type": "float", "valid": False}
+                    if isinstance(val, str):
+                        return val if val.strip() else {"type": "string", "status": "empty"}
+                    return str(val)
 
                 raw_gps_ifd = tags.get_ifd(34853)
                 gps_out = {}
                 raw_gps = {}
                 for k, v in raw_gps_ifd.items():
                     label = ExifTags.GPSTAGS.get(k, str(k))
-                    raw_gps[label] = str(v)
+                    raw_gps[label] = _structured_raw(v)
                     if label == "GPSAltitudeRef":
                         if v in (b"\x00", 0, b"0"):
-                            gps_out[label] = "Above sea level (0)"
+                            gps_out[label] = "Above sea level"
                         elif v in (b"\x01", 1, b"1"):
-                            gps_out[label] = "Below sea level (1)"
+                            gps_out[label] = "Below sea level"
                         else:
                             gps_out[label] = _decode_bytes(v)
                     elif label == "GPSProcessingMethod":
@@ -782,18 +803,18 @@ def details(data, kind, r, findings):
                     elif label in ("GPSLatitude", "GPSLongitude", "GPSTimeStamp") and isinstance(v, (tuple, list)):
                         nums = [_safe_num(x) for x in v]
                         if any(n is None for n in nums) or len(nums) != 3:
-                            gps_out[label] = "Unavailable (invalid rational)"
+                            gps_out[label] = "Not available"
                         elif label == "GPSTimeStamp":
                             gps_out[label] = f"{int(nums[0]):02d}:{int(nums[1]):02d}:{nums[2]:05.2f} UTC"
                         else:
                             gps_out[label] = f"{nums[0]:.0f}° {nums[1]:.0f}' {nums[2]:.4f}\""
                     elif label == "GPSAltitude":
                         alt = _safe_num(v)
-                        gps_out[label] = f"{alt:.2f} m" if alt is not None else "Unavailable (invalid rational)"
+                        gps_out[label] = f"{alt:.2f} m" if alt is not None else "Not available"
                     elif label in ("GPSLatitudeRef", "GPSLongitudeRef", "GPSDateStamp"):
                         gps_out[label] = _decode_bytes(v)
                     else:
-                        gps_out[label] = _decode_bytes(v) if isinstance(v, (bytes, bytearray)) else str(v)
+                        gps_out[label] = _decode_bytes(v) if isinstance(v, (bytes, bytearray)) else (str(v) if _safe_num(v) is not None or not isinstance(v, float) else "Not available")
 
                 lat_dms = raw_gps_ifd.get(2)
                 lat_ref = _decode_bytes(raw_gps_ifd.get(1, "")).upper()
@@ -816,7 +837,7 @@ def details(data, kind, r, findings):
                             has_valid_coords = True
 
                 if not has_valid_coords:
-                    gps_out["Status"] = "GPS tags detected, but no valid coordinates found."
+                    gps_out["Status"] = "GPS metadata exists, but no valid location information is available."
                 r["GPS"] = gps_out
                 r["Raw GPS metadata"] = raw_gps
             try:

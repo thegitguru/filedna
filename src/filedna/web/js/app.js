@@ -922,7 +922,7 @@ if(!gps){
 if(data.GPS&&Object.keys(data.GPS).length){
 box.hidden=false;box.replaceChildren()
 el(box,'strong','EXIF Location Visualization')
-el(box,'p','GPS tags detected, but no valid coordinates found.').style.fontSize='13px'
+el(box,'p','GPS metadata exists, but no valid location information is available.').style.fontSize='13px'
 return
 }
 box.hidden=true;return

@@ -1,4 +1,4 @@
-const CACHE = "filedna-v10";
+const CACHE = "filedna-v11";
 const ASSETS = [
   "/",
   "/favicon.svg",

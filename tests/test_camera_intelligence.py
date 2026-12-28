@@ -99,6 +99,60 @@ class TestCameraIntelligence(unittest.TestCase):
         dumped = json.dumps(rep, allow_nan=False)
         self.assertIsInstance(dumped, str)
 
+    def test_invalid_gps_ifd_exact_screenshot_values(self):
+        from unittest.mock import patch
+
+        from PIL import Image
+
+        class _FakeExif:
+            def __contains__(self, item):
+                return item == 34853
+
+            def items(self):
+                return []
+
+            def get_ifd(self, tag):
+                if tag == 34853:
+                    return {
+                        1: "",  # GPSLatitudeRef
+                        2: (_ZeroDenom(), _ZeroDenom(), _ZeroDenom()),  # GPSLatitude
+                        3: "",  # GPSLongitudeRef
+                        4: (_ZeroDenom(), _ZeroDenom(), _ZeroDenom()),  # GPSLongitude
+                        5: b"\x00",  # GPSAltitudeRef
+                        6: math.nan,  # GPSAltitude
+                        7: (_ZeroDenom(), _ZeroDenom(), _ZeroDenom()),  # GPSTimeStamp
+                        27: b"\x00" * 16,  # GPSProcessingMethod
+                        29: "",  # GPSDateStamp
+                    }
+                return {}
+
+        img = Image.new("RGB", (32, 32), color=(10, 20, 30))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG")
+        raw = buf.getvalue()
+
+        with patch.object(Image.Image, "getexif", return_value=_FakeExif()):
+            rep = inspect(raw, "bad_gps.jpg", isolate=False)
+
+        gps = rep["GPS"]
+        self.assertEqual(gps["GPSLatitudeRef"], "Not available")
+        self.assertEqual(gps["GPSLatitude"], "Not available")
+        self.assertEqual(gps["GPSLongitudeRef"], "Not available")
+        self.assertEqual(gps["GPSLongitude"], "Not available")
+        self.assertEqual(gps["GPSAltitudeRef"], "Above sea level")
+        self.assertEqual(gps["GPSAltitude"], "Not available")
+        self.assertEqual(gps["GPSTimeStamp"], "Not available")
+        self.assertEqual(gps["GPSProcessingMethod"], "Not available")
+        self.assertEqual(gps["GPSDateStamp"], "Not available")
+        self.assertEqual(gps["Status"], "GPS metadata exists, but no valid location information is available.")
+
+        raw_gps = rep["Raw GPS metadata"]
+        raw_json = json.dumps(raw_gps, allow_nan=False)
+        self.assertNotIn("b'", raw_json)
+        self.assertNotIn("nan", raw_json.lower())
+        self.assertEqual(raw_gps["GPSAltitudeRef"], {"type": "bytes", "length": 1, "hex": "00", "all_zero": True})
+        self.assertEqual(raw_gps["GPSProcessingMethod"]["all_zero"], True)
+
 
 if __name__ == "__main__":
     unittest.main()

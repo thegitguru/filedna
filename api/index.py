@@ -3,7 +3,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "src" / "filedna"
@@ -43,8 +43,15 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _route_path(self):
+        parts = urlsplit(self.path)
+        qs = parse_qs(parts.query)
+        if "__path" in qs and qs["__path"]:
+            return qs["__path"][0]
+        return parts.path
+
     def do_GET(self):
-        path = urlsplit(self.path).path
+        path = self._route_path()
         if path == "/manifest.json":
             return self.reply((PKG / "manifest.json").read_bytes(), mime="application/json")
         if path == "/sw.js":
@@ -72,7 +79,7 @@ class handler(BaseHTTPRequestHandler):
         self.reply(PAGE, mime="text/html")
 
     def do_POST(self):
-        path = urlsplit(self.path).path
+        path = self._route_path()
         if path not in ("/api", "/api/extract", "/api/compare", "/api/scan-folder", "/api/export-html", "/api/rules", "/api/fetch-url"):
             return self.reply(json.dumps({"error": "Not found"}).encode(), 404)
         try:

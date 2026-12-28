@@ -632,7 +632,7 @@ def _parse_yara_rules_text(text):
     rules = []
     rule_re = re.compile(
         r"(?ms)^[ \t]*(?:(?:private|global)[ \t]+)*rule[ \t]+([A-Za-z_]\w*)"
-        r"(?:[ \t]*:[ \t]*[A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)?[ \t]*\{(.*?)^[ \t]*\}"
+        r"(?:[ \t]*:[ \t]*[A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)?\s*\{(.*?)^[ \t]*\}"
     )
     for m in rule_re.finditer(text):
         name = m.group(1)

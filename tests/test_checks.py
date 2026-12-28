@@ -72,6 +72,10 @@ class TestCoreChecks(unittest.TestCase):
         self.assertEqual(len(parsed), 1)
         self.assertEqual(parsed[0]["name"], "TestRule")
 
+        starter = (ROOT / "rules" / "starter.yar").read_text(encoding="utf-8")
+        starter_parsed = _parse_yara_rules_text(starter)
+        self.assertEqual(len(starter_parsed), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

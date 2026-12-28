@@ -11,10 +11,17 @@ if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
 from src.filedna.decoders import compare_files, export_html_report, inspect  # noqa: E402
-from src.filedna.http_common import fetch_https, safe_name, validate_content_length, validate_extraction  # noqa: E402
+from src.filedna.http_common import VERCEL_MAX_UPLOAD, fetch_https, safe_name, validate_content_length, validate_extraction  # noqa: E402
 
 TOKEN = "vercel-filedna"
-PAGE = (PKG / "dashboard.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).encode("utf-8")
+PAGE = (
+    (PKG / "dashboard.html")
+    .read_text(encoding="utf-8")
+    .replace("__TOKEN__", TOKEN)
+    .replace("__MAX_UPLOAD__", str(VERCEL_MAX_UPLOAD))
+    .replace("__MAX_UPLOAD_LABEL__", f"{VERCEL_MAX_UPLOAD // (1024 ** 2)} MiB")
+    .encode("utf-8")
+)
 
 
 class handler(BaseHTTPRequestHandler):
@@ -53,7 +60,7 @@ class handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            validate_content_length(length)
+            validate_content_length(length, max_bytes=VERCEL_MAX_UPLOAD)
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise ValueError("Incomplete upload")
@@ -86,7 +93,7 @@ class handler(BaseHTTPRequestHandler):
             if path == "/api/fetch-url":
                 payload = json.loads(raw.decode("utf-8"))
                 url = payload.get("url", "")
-                fetched, ct = fetch_https(url)
+                fetched, ct = fetch_https(url, max_bytes=VERCEL_MAX_UPLOAD)
                 return self.reply(fetched, mime=ct)
             if "X-Photo" in self.headers:
                 from src.filedna import photo

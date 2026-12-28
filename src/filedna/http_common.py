@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 MAX_UPLOAD = 64 * 1024 ** 2
+VERCEL_MAX_UPLOAD = 4 * 1024 ** 2
 MAX_SCAN_FILES = 500
 MAX_SCAN_FILE_SIZE = MAX_UPLOAD
 MAX_SCAN_TOTAL_BYTES = 512 * 1024 ** 2
@@ -22,9 +23,9 @@ def safe_name(name):
     return cleaned[:120] or "extracted.bin"
 
 
-def validate_content_length(length):
-    if not 0 <= length <= MAX_UPLOAD:
-        raise ValueError("Maximum request size is 64 MiB.")
+def validate_content_length(length, max_bytes=MAX_UPLOAD):
+    if not 0 <= length <= max_bytes:
+        raise ValueError(f"Maximum request size is {max_bytes // (1024 ** 2)} MiB.")
 
 
 def validate_extraction(source_size, offset, size):
@@ -110,20 +111,20 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
             raise
 
 
-def _read_bounded(response):
+def _read_bounded(response, max_bytes=MAX_UPLOAD):
     chunks = []
     total = 0
     while True:
-        chunk = response.read(min(65536, MAX_UPLOAD + 1 - total))
+        chunk = response.read(min(65536, max_bytes + 1 - total))
         if not chunk:
             return b"".join(chunks)
         total += len(chunk)
-        if total > MAX_UPLOAD:
-            raise ValueError("Remote response exceeds 64 MiB.")
+        if total > max_bytes:
+            raise ValueError(f"Remote response exceeds {max_bytes // (1024 ** 2)} MiB.")
         chunks.append(chunk)
 
 
-def fetch_https(url, timeout=20):
+def fetch_https(url, timeout=20, max_bytes=MAX_UPLOAD):
     if not isinstance(url, str) or not url or len(url) > 8192 or any(ord(char) < 32 for char in url):
         raise ValueError("Invalid URL.")
     for redirect_count in range(MAX_REDIRECTS + 1):
@@ -166,7 +167,7 @@ def fetch_https(url, timeout=20):
                 continue
             if not 200 <= response.status < 300:
                 raise ValueError(f"Remote server returned HTTP {response.status}.")
-            body = _read_bounded(response)
+            body = _read_bounded(response, max_bytes=max_bytes)
             content_type = response.getheader("Content-Type", "application/octet-stream")
             content_type = content_type.split(";", 1)[0].strip()
             if not re.fullmatch(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+", content_type):

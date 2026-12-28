@@ -92,7 +92,15 @@ def save_yara_rule(rules_dir, name, content):
 
 def server():
     token = secrets.token_hex(32)
-    page = Path(__file__).with_name("dashboard.html").read_text(encoding="utf8").replace("__TOKEN__", token).encode()
+    page = (
+        Path(__file__)
+        .with_name("dashboard.html")
+        .read_text(encoding="utf8")
+        .replace("__TOKEN__", token)
+        .replace("__MAX_UPLOAD__", str(MAX_UPLOAD))
+        .replace("__MAX_UPLOAD_LABEL__", f"{MAX_UPLOAD // (1024 ** 2)} MiB")
+        .encode()
+    )
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):

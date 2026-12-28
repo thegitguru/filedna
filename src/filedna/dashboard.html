@@ -98,7 +98,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=cards>
 <div class=card style="grid-column:1/-1;text-align:center">
 <div id=zone style="margin:0"><svg width="64" height="56" viewBox="0 0 96 86" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="48" cy="43" r="42" fill="#0f172a" stroke="none"/><path fill="#111827" d="M28 16H54L68 30V69H28Z"/><path d="M54 16V30H68M37 37H52M37 46H44M37 55H42"/><circle cx="61" cy="55" r="13" fill="#0f172a"/><path d="M71 65L82 76" stroke-width="5"/></svg>
-<h2>Drop a file here</h2><button id=pick class=blue>Choose file</button><input type=file id=file><p style="margin:8px 0 0;font-size:12px">Any file type · Up to 64 MiB</p></div>
+<h2>Drop a file here</h2><button id=pick class=blue>Choose file</button><input type=file id=file><p style="margin:8px 0 0;font-size:12px">Any file type · Up to __MAX_UPLOAD_LABEL__</p></div>
 </div>
 <div class=card><h3>Compare Two Files</h3><p style="margin:0;font-size:12px">Inspect byte differences, metadata changes, and finding diffs.</p>
 <div class=row style="gap:6px"><button id=pickA>File A</button><input type=file id=fileA><span id=nameA style="font-size:12px;color:#94a3b8">None</span>
@@ -156,7 +156,7 @@ function el(p,t,v){let a=document.createElement(t);a.textContent=v;p.append(a);r
 async function inspect(f,info){
 if(!f||busy)return
 $('file').value=''
-if(f.size>67108864){$('status').textContent='Choose a file up to 64 MiB.';return}
+if(f.size>__MAX_UPLOAD__){$('status').textContent='Choose a file up to __MAX_UPLOAD_LABEL__.';return}
 busy=true;$('pick').disabled=true;$('pick').textContent='Analyzing…';$('status').textContent='Reading local file…'
 try{
 let res=await fetch('/api',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Name':encodeURIComponent(f.name),'Content-Type':'application/octet-stream'},body:f})
@@ -371,7 +371,7 @@ response=await fetch('/api/fetch-url',{method:'POST',headers:{'X-FileDNA':'__TOK
 if(!response.ok)throw Error('HTTP '+response.status)
 }
 let reader=response.body.getReader(),chunks=[],n=0
-while(true){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>67108864){await reader.cancel();throw Error('Over 64 MiB')}chunks.push(value)}
+while(true){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>__MAX_UPLOAD__){await reader.cancel();throw Error('Over __MAX_UPLOAD_LABEL__')}chunks.push(value)}
 let type=response.headers.get('content-type')||''
 info={host:new URL(response.url).hostname,status:response.status,redirected:response.redirected,headers:Object.fromEntries(response.headers)}
 if(type.includes('text/html')){

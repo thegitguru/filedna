@@ -1064,15 +1064,21 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             f"Matched custom YARA rule(s): {rule_names}.",
         ))
     if yara_diagnostics:
-        diagnostic_details = "; ".join(
-            f"{item.get('source', 'unknown source')}"
-            f"{' (' + item['rule'] + ')' if item.get('rule') else ''}: {item['error']}"
-            for item in yara_diagnostics[:5]
-        )
+        by_source = {}
+        for item in yara_diagnostics:
+            src_name = item.get("source", "unknown")
+            by_source.setdefault(src_name, [])
+            if item.get("rule"):
+                by_source[src_name].append(item["rule"])
+        skipped_parts = [
+            f"{src} ({', '.join(rules)})" if rules else src
+            for src, rules in by_source.items()
+        ]
+        total_skipped = len(yara_diagnostics)
         findings.append(make_finding(
             "low",
-            "YARA rules not fully evaluated",
-            f"Some YARA rules could not be evaluated: {diagnostic_details}.",
+            "YARA scan limited in this environment",
+            f"Full YARA engine (yara-python) is not installed, so {total_skipped} rule(s) using advanced YARA syntax were skipped: {'; '.join(skipped_parts)}. Run FileDNA locally with yara-python for full rule evaluation.",
         ))
 
     counts = Counter(data)

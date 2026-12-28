@@ -104,7 +104,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=row style="gap:6px"><button id=pickA>File A</button><input type=file id=fileA><span id=nameA style="font-size:12px;color:#94a3b8">None</span>
 <button id=pickB>File B</button><input type=file id=fileB><span id=nameB style="font-size:12px;color:#94a3b8">None</span>
 <button id=runCompare class=blue disabled>Compare</button></div><div id=compareOut></div></div>
-<div class=card><h3>Scan Folder</h3><p style="margin:0;font-size:12px">Scan a local folder and view a sortable results table.</p>
+<div class=card><h3>Scan Folder</h3><p style="margin:0;font-size:12px">Scans are limited to your home directory by default. Configure <code>FILEDNA_SCAN_ROOTS</code> to allow other roots.</p>
 <div class=row style="gap:6px"><input type=text id=folderPath placeholder="C:\path\to\folder" style="flex:1;min-width:160px" aria-label="Folder path"><button id=runScan class=blue>Scan</button></div><div id=scanOut style="overflow:auto"></div></div>
 <div class=card><h3>YARA Rules</h3><p style="margin:0;font-size:12px">Manage custom <code>.yar</code> rules in <code>rules/</code>.</p>
 <div class=row style="gap:6px"><input type=text id=yaraName placeholder="custom.yar" style="flex:1;min-width:120px"><button id=saveYara class=blue>Save</button><button id=loadYara>Refresh</button></div>
@@ -171,7 +171,7 @@ $('name').textContent=source.name
 if(data.Hashes?.sha256){$('vtLink').href='https://www.virustotal.com/gui/file/'+data.Hashes.sha256;$('mbLink').href='https://bazaar.abuse.ch/browse.php?search=sha256:'+data.Hashes.sha256}
 let o=data.Overview
 for(let [k,v] of Object.entries({'Detected type':o.detected,'Bytes':o.bytes.toLocaleString(),'Entropy / 8':o.entropy,'Strings shown':data.Strings.length}))el(el($('stats'),'div',k),'strong',v)
-$('notes').innerHTML=''
+$('notes').replaceChildren()
 let sum=data.Summary||{overall_risk:'none',counts:{high:0,medium:0,low:0},items:data.Observations||[]}
 let hdr=document.createElement('div');hdr.style.cssText='font-weight:700;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'
 hdr.textContent='Summary: '+String(sum.overall_risk||'none').toUpperCase()+' risk (High: '+(sum.counts?.high||0)+', Medium: '+(sum.counts?.medium||0)+', Low: '+(sum.counts?.low||0)+')'
@@ -186,7 +186,7 @@ row.append(badge,txt);$('notes').append(row)
 }
 if(data['Extracted segments']&&data['Extracted segments'].length){
 let exBox=document.createElement('div');exBox.style.cssText='margin-top:10px;padding-top:8px;border-top:1px solid #ead8a8'
-exBox.innerHTML='<strong>Safe downloads (never opened or run):</strong> '
+el(exBox,'strong','Safe downloads (never opened or run): ')
 for(let seg of data['Extracted segments']){
 let b=document.createElement('button');b.textContent='Download '+seg.filename+' ('+seg.size+' B)';b.style.cssText='margin:4px 6px 0 0;padding:5px 10px;font-size:12px'
 b.onclick=async()=>{let res=await fetch('/api/extract',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Offset':String(seg.offset),'X-Size':String(seg.size),'X-Download-Name':encodeURIComponent(seg.filename)},body:source});let blob=await res.blob();let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=seg.filename;a.click()}
@@ -394,10 +394,15 @@ if(file)inspect(file,info)}
 
 $('saveStix').onclick=()=>{
 if(!data)return
+const stixQuote=value=>{
+ let text=String(value)
+ for(const char of text){let code=char.codePointAt(0);if(code<32||(code>=0x7f&&code<=0x9f)||(code>=0xd800&&code<=0xdfff))return null}
+ return text.replace(/\\/g,'\\\\').replace(/'/g,"\\'")
+}
 let objs=[],sha=data.Hashes?.sha256
-if(sha)objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),name:'File: '+(source?.name||'unknown'),pattern:"[file:hashes.'SHA-256' = '"+sha+"']",pattern_type:'stix'})
-for(let u of (data.Indicators?.urls||[]).slice(0,25))objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),pattern:"[url:value = '"+u+"']",pattern_type:'stix'})
-for(let ip of (data.Indicators?.ipv4||[]).slice(0,25))objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),pattern:"[ipv4-addr:value = '"+ip+"']",pattern_type:'stix'})
+if(sha){let value=stixQuote(sha);if(value!==null)objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),name:'File: '+(source?.name||'unknown'),pattern:"[file:hashes.'SHA-256' = '"+value+"']",pattern_type:'stix'})}
+for(let u of (data.Indicators?.urls||[]).slice(0,25)){let value=stixQuote(u);if(value!==null)objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),pattern:"[url:value = '"+value+"']",pattern_type:'stix'})}
+for(let ip of (data.Indicators?.ipv4||[]).slice(0,25)){let value=stixQuote(ip);if(value!==null)objs.push({type:'indicator',spec_version:'2.1',id:'indicator--'+crypto.randomUUID(),pattern:"[ipv4-addr:value = '"+value+"']",pattern_type:'stix'})}
 let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'bundle',id:'bundle--'+crypto.randomUUID(),objects:objs},null,2)],{type:'application/json'}));a.download=(source?.name||'filedna')+'-stix21.json';a.click()
 }
 $('saveHtml').onclick=async()=>{
@@ -422,27 +427,53 @@ try{
 let [b64_a,b64_b]=await Promise.all([toB64(cmpA),toB64(cmpB)])
 let res=await fetch('/api/compare',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name_a:cmpA.name,b64_a,name_b:cmpB.name,b64_b})})
 let d=await res.json();if(!res.ok)throw Error(d.error)
-let h='<p><strong>Identical:</strong> '+(d.byte_diff.identical?'Yes':'No')+' &bull; <strong>Differing bytes:</strong> '+d.byte_diff.total_differing_bytes+' &bull; <strong>Size delta:</strong> '+d.byte_diff.size_delta+' B</p>'
-if(d.metadata_diff.length){h+='<h4>Metadata differences</h4><ul>'+d.metadata_diff.map(m=>'<li><code>'+m.field+'</code>: '+m.a+' vs '+m.b+'</li>').join('')+'</ul>'}
-if(d.byte_diff.first_differences.length){h+='<h4>First differing byte offsets</h4><pre>'+d.byte_diff.first_differences.slice(0,20).map(x=>'0x'+x.offset.toString(16)+': '+x.a+' != '+x.b).join('\n')+'</pre>'}
-$('compareOut').innerHTML=h
+let out=$('compareOut');out.replaceChildren()
+let summary=el(out,'p','')
+el(summary,'strong','Identical: ')
+summary.append(document.createTextNode((d.byte_diff.identical?'Yes':'No')+' • '))
+el(summary,'strong','Differing bytes: ')
+summary.append(document.createTextNode(d.byte_diff.total_differing_bytes+' • '))
+el(summary,'strong','Size delta: ')
+summary.append(document.createTextNode(d.byte_diff.size_delta+' B'))
+if(d.metadata_diff.length){
+ el(out,'h4','Metadata differences')
+ let list=el(out,'ul','')
+ for(let m of d.metadata_diff){let item=el(list,'li','');el(item,'code',m.field);item.append(document.createTextNode(': '+String(m.a)+' vs '+String(m.b)))}
+}
+if(d.byte_diff.first_differences.length){
+ el(out,'h4','First differing byte offsets')
+ el(out,'pre',d.byte_diff.first_differences.slice(0,20).map(x=>'0x'+x.offset.toString(16)+': '+x.a+' != '+x.b).join('\n'))
+}
 }catch(e){$('compareOut').textContent='Compare failed: '+e.message}
 }
 
-let scanData=[],scanSort={key:'filename',asc:true}
+let scanData=[],scanTruncated=false,scanSort={key:'filename',asc:true}
 function renderScanTable(){
 let rows=[...scanData].sort((a,b)=>{
 let va=a[scanSort.key],vb=b[scanSort.key]
 return (va<vb?-1:va>vb?1:0)*(scanSort.asc?1:-1)
 })
+let out=$('scanOut');out.replaceChildren()
+let controls=el(out,'div','');controls.className='row';controls.style.margin='6px 0'
+el(controls,'button','Export CSV').id='scanCsv'
+el(controls,'button','Export HTML').id='scanHtml'
+if(scanTruncated)el(out,'p','Scan was truncated by a safety limit.').style.fontSize='12px'
+let table=el(out,'table','');table.style.cssText='width:100%;border-collapse:collapse;font-size:13px;margin-top:8px'
+let head=el(el(table,'thead',''),'tr','')
 let ths=[['filename','File'],['detected','Type'],['bytes','Bytes'],['entropy','Entropy'],['overall_risk','Risk'],['findings_count','Findings']]
-let h='<div class=row style="margin:6px 0"><button id=scanCsv>Export CSV</button><button id=scanHtml>Export HTML</button></div><table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><thead><tr>'+ths.map(([k,l])=>'<th data-k="'+k+'" style="cursor:pointer;border-bottom:1px solid #d4dce8;padding:6px;text-align:left">'+l+(scanSort.key===k?(scanSort.asc?' ▲':' ▼'):'')+'</th>').join('')+'</tr></thead><tbody>'
-for(let r of rows){h+='<tr><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.relpath+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.detected+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.bytes+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.entropy+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.overall_risk.toUpperCase()+'</td><td style="padding:6px;border-bottom:1px solid #edf0f5">'+r.findings_count+'</td></tr>'}
-h+='</tbody></table>'
-$('scanOut').innerHTML=h
-$('scanOut').querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{let k=th.dataset.k;scanSort={key:k,asc:scanSort.key===k?!scanSort.asc:true};renderScanTable()})
+for(let [key,label] of ths){
+ let th=el(head,'th',label+(scanSort.key===key?(scanSort.asc?' ▲':' ▼'):''));th.style.cssText='cursor:pointer;border-bottom:1px solid #d4dce8;padding:6px;text-align:left'
+ th.onclick=()=>{scanSort={key,asc:scanSort.key===key?!scanSort.asc:true};renderScanTable()}
+}
+let body=el(table,'tbody','')
+for(let r of rows){
+ let tr=el(body,'tr','')
+ for(let value of [r.relpath,r.detected,r.bytes,r.entropy,r.overall_risk.toUpperCase(),r.findings_count]){
+  let td=el(tr,'td',value);td.style.cssText='padding:6px;border-bottom:1px solid #edf0f5'
+ }
+}
 $('scanCsv').onclick=()=>{let csv='file,type,bytes,entropy,risk,findings\n'+rows.map(r=>[r.relpath,r.detected,r.bytes,r.entropy,r.overall_risk,r.findings_count].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='filedna-scan.csv';a.click()}
-$('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+$('scanOut').querySelector('table').outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
+$('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+table.outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
 }
 $('runScan').onclick=async()=>{
 let p=$('folderPath').value.trim();if(!p)return
@@ -450,12 +481,14 @@ $('scanOut').textContent='Scanning folder…'
 try{
 let res=await fetch('/api/scan-folder',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({path:p})})
 let d=await res.json();if(!res.ok)throw Error(d.error)
-scanData=d.files||[];renderScanTable()
+scanData=d.files||[];scanTruncated=Boolean(d.truncated);renderScanTable()
 }catch(e){$('scanOut').textContent='Scan failed: '+e.message}
 }
 async function refreshYara(){
 let res=await fetch('/api/rules');if(!res.ok)return
-let d=await res.json();$('yaraList').innerHTML=(d.rules||[]).map(r=>'<div><strong>'+r.name+'</strong></div>').join('')||'No rules found.'
+let d=await res.json(),list=$('yaraList');list.replaceChildren()
+if(!(d.rules||[]).length){el(list,'div','No rules found.');return}
+for(let rule of d.rules){let item=el(list,'div','');el(item,'strong',rule.name)}
 }
 $('loadYara').onclick=refreshYara
 $('saveYara').onclick=async()=>{

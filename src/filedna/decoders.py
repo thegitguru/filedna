@@ -4,13 +4,47 @@ import html
 import io
 import json
 import multiprocessing
+import queue
 import re
 import struct
+import time
 import zipfile
 from collections import Counter
 from pathlib import Path
 
-from checks import (
+MAX_DECODER_OUTPUT_BYTES = 16 * 1024 ** 2
+_DECODER_WAIT_INTERVAL = 0.1
+
+try:
+    from .checks import (
+        EXECUTABLE_EXTS,
+        SUSPICIOUS,
+        build_summary,
+        check_filename,
+        check_hash_blocklist,
+        deobfuscate_payloads,
+        detect_c2pa,
+        detect_parasitic_attachments,
+        detect_xor_pe,
+        entropy,
+        entropy_profile,
+        extract_iocs,
+        favicon_hash,
+        find_carvable_segments,
+        fuzzy_hash,
+        fuzzy_similarity,
+        has_double_extension,
+        hashes,
+        identify,
+        is_path_traversal,
+        make_finding,
+        map_mitre_attack,
+        run_yara,
+        scan_secrets,
+        structure_checks,
+    )
+except ImportError:
+    from checks import (
     EXECUTABLE_EXTS,
     SUSPICIOUS,
     build_summary,
@@ -21,6 +55,7 @@ from checks import (
     detect_parasitic_attachments,
     detect_xor_pe,
     entropy,
+    entropy_profile,
     extract_iocs,
     favicon_hash,
     find_carvable_segments,
@@ -370,6 +405,123 @@ def inspect_ole2(data, findings):
     }
 
 
+def inspect_pdf(data, report, findings):
+    """Extract bounded PDF metadata and text while recording malformed-object failures."""
+    from pypdf import PdfReader
+
+    def warn(title, message):
+        findings.append(make_finding("low", title, message))
+
+    try:
+        pdf = PdfReader(io.BytesIO(data), strict=False)
+    except Exception as exc:
+        report["PDF"] = {"status": "unreadable"}
+        warn("PDF parsing failed", f"PDF parser could not read this document: {type(exc).__name__}: {str(exc)[:200]}")
+        return
+
+    try:
+        encrypted = bool(pdf.is_encrypted)
+    except Exception as exc:
+        report["PDF"] = {"status": "unreadable"}
+        warn("PDF encryption check failed", f"Could not determine whether the PDF is encrypted: {type(exc).__name__}: {str(exc)[:200]}")
+        return
+
+    report["PDF"] = {"encrypted": encrypted}
+    if encrypted:
+        findings.append(make_finding(
+            "medium",
+            "Encrypted PDF",
+            "The PDF is encrypted, so page contents and metadata were not extracted.",
+        ))
+        return
+
+    try:
+        pages = pdf.pages
+        page_count = len(pages)
+        report["PDF"]["pages"] = page_count
+    except Exception as exc:
+        pages = []
+        page_count = 0
+        warn("PDF page tree could not be read", f"Could not enumerate PDF pages: {type(exc).__name__}: {str(exc)[:200]}")
+
+    try:
+        report["PDF"]["metadata"] = {
+            str(key): str(value)[:4096] for key, value in (pdf.metadata or {}).items()
+        }
+    except Exception as exc:
+        warn("PDF metadata could not be read", f"Could not extract PDF metadata: {type(exc).__name__}: {str(exc)[:200]}")
+
+    previews = []
+    for index in range(min(page_count, 30)):
+        try:
+            text = pages[index].extract_text() or "[No selectable text]"
+        except Exception as exc:
+            text = "[Text extraction failed]"
+            warn(
+                "PDF page text extraction failed",
+                f"Could not extract text from PDF page {index + 1}: {type(exc).__name__}: {str(exc)[:200]}",
+            )
+        previews.append(f"Page {index + 1}\n{text[:6000]}")
+    report["PDF text preview"] = "\n\n".join(previews)
+
+    try:
+        root = pdf.trailer["/Root"].get_object()
+        names = root.get("/Names")
+        if names is not None:
+            names_dict = names.get_object()
+            embedded_files = names_dict.get("/EmbeddedFiles")
+            if embedded_files is not None:
+                file_names = embedded_files.get_object().get("/Names", [])
+                for index in range(0, min(len(file_names), 200), 2):
+                    try:
+                        filename = str(file_names[index])
+                        file_spec = file_names[index + 1].get_object()
+                        embedded_stream = file_spec.get("/EF", {}).get("/F").get_object()
+                        raw = embedded_stream.get_data()
+                        report.setdefault("PDF embedded files", []).append({
+                            "filename": filename,
+                            "size": len(raw),
+                            "sha256": hashlib.sha256(raw).hexdigest(),
+                        })
+                    except Exception as exc:
+                        warn(
+                            "PDF embedded file could not be read",
+                            f"Could not inspect an embedded PDF file: {type(exc).__name__}: {str(exc)[:200]}",
+                        )
+                if len(file_names) > 200:
+                    warn("PDF embedded-file inventory truncated", "Only the first 100 embedded PDF files were inspected.")
+    except Exception as exc:
+        warn(
+            "PDF embedded-file inspection failed",
+            f"Could not inspect the PDF embedded-file tree: {type(exc).__name__}: {str(exc)[:200]}",
+        )
+
+
+def looks_like_eml(data):
+    """Recognize common RFC 5322 header layouts without relying on a fixed first header."""
+    from email.parser import BytesHeaderParser
+    from email import policy
+
+    sample = data[:65536]
+    separator = re.search(rb"\r?\n\r?\n", sample)
+    header = sample[:separator.start()] if separator else sample
+    if not header:
+        return False
+    normalized = re.sub(rb"\r?\n", b"\r\n", header) + b"\r\n\r\n"
+    message = BytesHeaderParser(policy=policy.default).parsebytes(normalized)
+    names = {name.lower() for name, _ in message.items()}
+    strong_headers = {
+        "received", "return-path", "mime-version", "message-id",
+        "authentication-results", "dkim-signature", "arc-seal",
+        "arc-message-signature", "arc-authentication-results", "delivered-to",
+    }
+    common_headers = {
+        "from", "to", "cc", "bcc", "subject", "date", "sender",
+        "reply-to", "content-type", "content-transfer-encoding",
+    }
+    return bool(names & strong_headers) or len(names & common_headers) >= 2
+
+
 def archive(data, report, findings, depth=0, max_depth=3):
     """Inspect ZIP/Office archive entries for traversal, zip bombs, executables, encrypted entries, and external links."""
     with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -399,6 +551,7 @@ def archive(data, report, findings, depth=0, max_depth=3):
         text = []
         external_links = []
         encrypted_count = 0
+        crc_error_count = 0
         traversal_hits = []
         exec_hits = []
 
@@ -480,9 +633,23 @@ def archive(data, report, findings, depth=0, max_depth=3):
                     value = " ".join(value.split())
                     if value:
                         text.append(name + "\n" + value)
+            except zipfile.BadZipFile as e:
+                message = str(e)
+                if "Bad CRC-32" in message:
+                        record["status"] = "CRC mismatch"
+                        crc_error_count += 1
+                else:
+                        record["status"] = message[:300]
             except Exception as e:
                 record["status"] = str(e)
 
+        report["Archive summary"]["crc_errors"] = crc_error_count
+        if crc_error_count:
+            findings.append(make_finding(
+                "high",
+                "ZIP CRC mismatch",
+                f"Archive contains {crc_error_count} entr{'y' if crc_error_count == 1 else 'ies'} with a CRC-32 mismatch.",
+            ))
         if traversal_hits:
             findings.append(make_finding(
                 "high",
@@ -536,40 +703,7 @@ def details(data, kind, r, findings):
     elif kind in ("PCAP capture", "PCAPNG capture"):
         r["PCAP"] = inspect_pcap(data, kind)
     elif kind == "PDF document":
-        from pypdf import PdfReader
-        pdf = PdfReader(stream, strict=False)
-        r["PDF"] = {"encrypted": pdf.is_encrypted}
-        if pdf.is_encrypted:
-            findings.append(make_finding(
-                "medium",
-                "Encrypted PDF",
-                "The PDF is encrypted, so page contents and metadata could not be extracted.",
-            ))
-            return
-        r["PDF"].update(
-            pages=len(pdf.pages),
-            metadata={str(k): str(v)[:4096] for k, v in (pdf.metadata or {}).items()},
-        )
-        pages = []
-        for idx in range(min(len(pdf.pages), 30)):
-            pages.append("Page " + str(idx + 1) + "\n" + (pdf.pages[idx].extract_text() or "[No selectable text]")[:6000])
-        r["PDF text preview"] = "\n\n".join(pages)
-        try:
-            names_dict = pdf.trailer["/Root"].get("/Names", {}).get_object()
-            ef_tree = names_dict.get("/EmbeddedFiles", {}).get_object()
-            ef_names = ef_tree.get("/Names", [])
-            for i in range(0, len(ef_names) - 1, 2):
-                fname = str(ef_names[i])
-                fspec = ef_names[i + 1].get_object()
-                stream_obj = fspec.get("/EF", {}).get("/F", {}).get_object()
-                raw_ef = stream_obj.get_data()
-                r.setdefault("PDF embedded files", []).append({
-                    "filename": fname,
-                    "size": len(raw_ef),
-                    "sha256": hashlib.sha256(raw_ef).hexdigest(),
-                })
-        except Exception:
-            pass
+        inspect_pdf(data, r, findings)
     elif "image" in kind or data[:4] in (b"II*\0", b"MM\0*") or data[8:12] == b"WEBP":
         if kind == "PNG image" and len(data) >= 24:
             r["PNG dimensions"] = struct.unpack(">II", data[16:24])
@@ -650,7 +784,7 @@ def details(data, kind, r, findings):
         encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
         preview = data[:200000].decode(encoding, "replace")
         r["Text preview"] = preview
-        if re.match(r"^(?:Return-Path|Delivered-To|Received|From|MIME-Version):", preview):
+        if looks_like_eml(data):
             r["Email"] = inspect_eml(data, findings)
         if "<svg" in preview.lower():
             svg_hits = [k for k in ("<script", "onload=", "onerror=", "xlink:href=\"http") if k in preview.lower()]
@@ -674,15 +808,20 @@ def details(data, kind, r, findings):
 def _decoder_worker(data, kind, queue, mem_limit_mb=512):
     """Run format decoders in an isolated child process with optional memory limit."""
     try:
+        memory_warning = None
         try:
             import resource
             limit_bytes = mem_limit_mb * 1024 * 1024
             resource.setrlimit(resource.RLIMIT_AS, (limit_bytes, limit_bytes))
-        except (ImportError, ValueError, OSError):
-            pass
+        except ImportError:
+            memory_warning = "Address-space memory limits are unavailable on this platform."
+        except (ValueError, OSError) as exc:
+            memory_warning = f"Address-space memory limit could not be applied: {str(exc)[:150]}"
 
         r = {}
         findings = []
+        if memory_warning:
+            findings.append(make_finding("low", "Decoder memory limit unavailable", memory_warning))
         try:
             details(data, kind, r, findings)
         except ImportError as exc:
@@ -700,7 +839,10 @@ def _decoder_worker(data, kind, queue, mem_limit_mb=512):
 
         if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"P6", b"P3", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
             try:
-                import photo
+                try:
+                    from . import photo
+                except ImportError:
+                    import photo
                 r.update(photo.describe(data))
             except Exception as exc:
                 findings.append(make_finding(
@@ -708,35 +850,171 @@ def _decoder_worker(data, kind, queue, mem_limit_mb=512):
                     "Photo tools unavailable",
                     f"Photo analysis skipped: {str(exc)[:150]}.",
                 ))
-        queue.put((r, findings))
+        queue.put(_encode_decoder_result(r, findings))
     except Exception as exc:
-        queue.put(({}, [make_finding("low", "Decoder worker error", str(exc)[:200])]))
+        queue.put(_encode_decoder_result(
+            {},
+            [make_finding("low", "Decoder worker error", str(exc)[:200])],
+        ))
+
+
+def _encode_decoder_result(report, findings):
+    """Encode worker output as bounded JSON for predictable process IPC."""
+    encoder = json.JSONEncoder(ensure_ascii=True, separators=(",", ":"))
+    chunks = []
+    size = 0
+    try:
+        for chunk in encoder.iterencode((report, findings)):
+            encoded = chunk.encode("utf-8")
+            size += len(encoded)
+            if size > MAX_DECODER_OUTPUT_BYTES:
+                return json.dumps(({}, [make_finding(
+                    "medium",
+                    "Decoder output limit exceeded",
+                    f"Decoder output exceeded the {MAX_DECODER_OUTPUT_BYTES // (1024 * 1024)} MiB limit; decoded details were omitted.",
+                )]), separators=(",", ":")).encode("utf-8")
+            chunks.append(encoded)
+    except (TypeError, ValueError, UnicodeEncodeError, RecursionError) as exc:
+        return json.dumps(({}, [make_finding(
+            "low",
+            "Decoder output could not be serialized",
+            f"Decoded details could not be transferred: {str(exc)[:150]}",
+        )]), separators=(",", ":")).encode("utf-8")
+    return b"".join(chunks)
+
+
+def _decoder_process_methods():
+    available = multiprocessing.get_all_start_methods()
+    methods = ["spawn"]
+    if "forkserver" in available:
+        methods.append("forkserver")
+    return [method for method in methods if method in available]
+
+
+def _stop_decoder_process(proc):
+    if proc.is_alive():
+        try:
+            proc.terminate()
+        except (OSError, ValueError):
+            pass
+        proc.join(timeout=1)
+    if proc.is_alive():
+        try:
+            proc.kill()
+        except (OSError, ValueError):
+            pass
+        proc.join(timeout=1)
+    if proc.is_alive():
+        raise RuntimeError("Decoder process could not be stopped.")
+
+
+def _decoder_failure(title, reason, severity="low"):
+    return {}, [make_finding(severity, title, reason)]
 
 
 def run_isolated_decode(data, kind, timeout=10, mem_limit_mb=512):
     """Execute decoders in a separate process with time and memory limits."""
-    ctx = multiprocessing.get_context("spawn")
-    q = ctx.Queue()
-    proc = ctx.Process(target=_decoder_worker, args=(data, kind, q, mem_limit_mb))
-    proc.start()
-    proc.join(timeout=timeout)
-    if proc.is_alive():
-        proc.terminate()
-        proc.join(timeout=2)
-        if proc.is_alive():
-            proc.kill()
-        return {}, [make_finding(
-            "medium",
-            "Decoder timed out",
-            f"Format decoder exceeded the {timeout}s time limit and was terminated.",
-        )]
-    if not q.empty():
-        return q.get_nowait()
-    return {}, [make_finding(
-        "low",
-        "Decoder exited without output",
-        "The isolated decoder process exited unexpectedly.",
-    )]
+    if timeout <= 0:
+        raise ValueError("Decoder timeout must be greater than zero.")
+    if mem_limit_mb <= 0:
+        raise ValueError("Decoder memory limit must be greater than zero.")
+
+    deadline = time.monotonic() + timeout
+    start_errors = []
+    methods = _decoder_process_methods()
+    for method_index, method in enumerate(methods):
+        process_queue = None
+        proc = None
+        try:
+            ctx = multiprocessing.get_context(method)
+            process_queue = ctx.Queue()
+            proc = ctx.Process(target=_decoder_worker, args=(data, kind, process_queue, mem_limit_mb))
+            proc.start()
+        except (AssertionError, ImportError, OSError, RuntimeError, ValueError) as exc:
+            start_errors.append(f"{method}: {str(exc)[:150]}")
+            if proc is not None:
+                proc.close()
+            if process_queue is not None:
+                process_queue.close()
+                process_queue.join_thread()
+            continue
+
+        payload = None
+        queue_error = None
+        timed_out = False
+        try:
+            while payload is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                try:
+                    payload = process_queue.get(timeout=min(_DECODER_WAIT_INTERVAL, remaining))
+                except queue.Empty:
+                    if proc.exitcode is not None:
+                        break
+                except (EOFError, OSError, ValueError) as exc:
+                    queue_error = str(exc)[:150]
+                    break
+
+            if payload is not None:
+                proc.join(timeout=max(0, deadline - time.monotonic()))
+                if proc.is_alive():
+                    timed_out = True
+            elif not proc.is_alive():
+                proc.join(timeout=0)
+
+            if timed_out:
+                _stop_decoder_process(proc)
+                return _decoder_failure(
+                    "Decoder timed out",
+                    f"Format decoder exceeded the {timeout}s time limit and was terminated.",
+                    "medium",
+                )
+            if proc.exitcode not in (0, None):
+                reason = f"{method} exited with status {proc.exitcode}."
+                if method_index + 1 < len(methods) and time.monotonic() < deadline:
+                    start_errors.append(reason)
+                    continue
+                return _decoder_failure("Decoder process failed", "; ".join(start_errors + [reason]))
+            if queue_error:
+                return _decoder_failure("Decoder IPC failed", f"Could not receive decoder output: {queue_error}.")
+            if payload is None:
+                reason = f"{method} exited with status {proc.exitcode} without returning a result."
+                if method_index + 1 < len(methods) and time.monotonic() < deadline:
+                    start_errors.append(reason)
+                    continue
+                return _decoder_failure("Decoder exited without output", "; ".join(start_errors + [reason]))
+            if not isinstance(payload, bytes) or len(payload) > MAX_DECODER_OUTPUT_BYTES:
+                return _decoder_failure("Invalid decoder output", "Worker returned an invalid or oversized result.")
+            try:
+                result = json.loads(payload)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                return _decoder_failure("Invalid decoder output", f"Worker returned malformed JSON: {str(exc)[:150]}")
+            if (
+                not isinstance(result, list)
+                or len(result) != 2
+                or not isinstance(result[0], dict)
+                or not isinstance(result[1], list)
+            ):
+                return _decoder_failure("Invalid decoder output", "Worker returned an unexpected result shape.")
+            return result[0], result[1]
+        finally:
+            if proc is not None:
+                if proc.is_alive():
+                    _stop_decoder_process(proc)
+                if proc.exitcode is not None:
+                    proc.close()
+            if process_queue is not None:
+                process_queue.close()
+                process_queue.join_thread()
+
+    reason = "; ".join(start_errors) or "No supported process start method is available."
+    return _decoder_failure(
+        "Decoder isolation unavailable",
+        f"Decoding was skipped because a worker process could not be started ({reason}).",
+        "medium",
+    )
 
 
 def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=False):
@@ -762,13 +1040,26 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             "Matched review keywords: " + ", ".join(hits) + ".",
         ))
 
-    yara_matches = run_yara(data, rules_dir=rules_dir, rules_text=rules_text)
+    yara_results = run_yara(data, rules_dir=rules_dir, rules_text=rules_text)
+    yara_matches = [result for result in yara_results if "rule" in result and "error" not in result]
+    yara_diagnostics = [result for result in yara_results if "error" in result]
     if yara_matches:
         rule_names = ", ".join(m["rule"] for m in yara_matches)
         findings.append(make_finding(
             "high",
             "YARA rule match",
             f"Matched custom YARA rule(s): {rule_names}.",
+        ))
+    if yara_diagnostics:
+        diagnostic_details = "; ".join(
+            f"{item.get('source', 'unknown source')}"
+            f"{' (' + item['rule'] + ')' if item.get('rule') else ''}: {item['error']}"
+            for item in yara_diagnostics[:5]
+        )
+        findings.append(make_finding(
+            "low",
+            "YARA rules not fully evaluated",
+            f"Some YARA rules could not be evaluated: {diagnostic_details}.",
         ))
 
     counts = Counter(data)
@@ -797,6 +1088,8 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
         r["Content Credentials (C2PA)"] = c2pa
     if yara_matches:
         r["YARA matches"] = yara_matches
+    if yara_diagnostics:
+        r["YARA diagnostics"] = yara_diagnostics
 
     carvable = find_carvable_segments(data, kind)
     if carvable:
@@ -841,7 +1134,10 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             findings.append(make_finding("low", "Partial decoding", f"Partial decoding: {str(exc)[:300]}"))
         if data.startswith((b"\xff\xd8", b"\x89PNG", b"GIF8", b"BM", b"P6", b"P3", b"II*", b"MM\x00*")) or data[8:12] == b"WEBP":
             try:
-                import photo
+                try:
+                    from . import photo
+                except ImportError:
+                    import photo
                 r.update(photo.describe(data))
             except Exception as exc:
                 findings.append(make_finding("low", "Photo tools unavailable", f"Photo tools unavailable: {str(exc)[:150]}"))
@@ -874,15 +1170,16 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
     strings.append([len(data), "marker", "--- End of File ---"])
     r["Strings"] = sorted(strings)
     r["Byte frequencies"] = {"%02X" % k: counts[k] for k in range(256)}
-    if len(data) >= 64:
-        step = max(1, len(data) // 64)
-        r["Entropy profile"] = [round(entropy(data[i:i + step]), 2) for i in range(0, min(len(data), step * 64), step)]
+    r["Entropy profile"] = entropy_profile(data)
     tl = build_timeline(r)
     if tl:
         r["Timeline"] = tl
     if av_scan:
         try:
-            import av_scanner
+            try:
+                from . import av_scanner
+            except ImportError:
+                import av_scanner
             av_res = av_scanner.scan_all(data)
             r["Antivirus"] = av_res
             if av_res.get("infected"):
@@ -929,36 +1226,51 @@ def summarize_metadata(report, kind):
     return clues
 
 
+def _stix_string_literal(value):
+    """Return a STIX pattern string body, or None for characters it cannot represent."""
+    value = str(value)
+    if any(ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F or 0xD800 <= ord(char) <= 0xDFFF for char in value):
+        return None
+    return value.replace("\\", "\\\\").replace("'", "\\'")
+
+
 def export_stix_bundle(report):
     """Export file hash and extracted IOCs as a STIX 2.1 JSON bundle."""
     import uuid
     objs = []
     ov = report.get("Overview", {})
     sha256 = report.get("Hashes", {}).get("sha256")
-    if sha256:
+    sha256_literal = _stix_string_literal(sha256) if sha256 else None
+    if sha256_literal is not None:
         objs.append({
             "type": "indicator",
             "spec_version": "2.1",
             "id": f"indicator--{uuid.uuid4()}",
             "name": f"File: {ov.get('filename', 'unknown')}",
-            "pattern": f"[file:hashes.'SHA-256' = '{sha256}']",
+            "pattern": f"[file:hashes.'SHA-256' = '{sha256_literal}']",
             "pattern_type": "stix",
         })
     iocs = report.get("Indicators", {})
     for url in iocs.get("urls", [])[:25]:
+        url_literal = _stix_string_literal(url)
+        if url_literal is None:
+            continue
         objs.append({
             "type": "indicator",
             "spec_version": "2.1",
             "id": f"indicator--{uuid.uuid4()}",
-            "pattern": f"[url:value = '{url}']",
+            "pattern": f"[url:value = '{url_literal}']",
             "pattern_type": "stix",
         })
     for ip in iocs.get("ipv4", [])[:25]:
+        ip_literal = _stix_string_literal(ip)
+        if ip_literal is None:
+            continue
         objs.append({
             "type": "indicator",
             "spec_version": "2.1",
             "id": f"indicator--{uuid.uuid4()}",
-            "pattern": f"[ipv4-addr:value = '{ip}']",
+            "pattern": f"[ipv4-addr:value = '{ip_literal}']",
             "pattern_type": "stix",
         })
     return {"type": "bundle", "id": f"bundle--{uuid.uuid4()}", "objects": objs}

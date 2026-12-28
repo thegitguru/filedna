@@ -19,10 +19,10 @@
 
 | Category | Capabilities |
 | :--- | :--- |
-| **File & Archive Security** | Magic-byte identification (`PE`, `ELF`, `Mach-O`, `LNK`, `ICO`, `PNG`, `JPEG`, `BMP`, `TIFF`, `GIF`, `PPM`, `WebM/MKV`, `MP4`, `PDF`, `SQLite`, `EVTX`, `Registry`, `PCAP`), parasitic/polyglot attachment detection, path traversal, zip bombs, encrypted entries, executables in archives, double extensions, XOR-encoded PE stubs, secret/credential scanner |
+| **File & Archive Security** | Magic-byte identification (`PE`, `ELF`, `Mach-O`, `LNK`, `ICO`, `PNG`, `JPEG`, `BMP`, `TIFF`, `GIF`, `PPM`, `WebM/MKV`, `MP4`, `PDF`, `SQLite`, `EVTX`, `Registry`, `PCAP`), parasitic/polyglot attachment detection, path traversal, zip bombs, ZIP CRC validation, encrypted entries, executables in archives, double extensions, XOR-encoded PE stubs, secret/credential scanner |
 | **Image & Media Forensics** | Error Level Analysis (`ELA`), Noise Residual, Luminance Gradient, Clone / Copy-Move, Bit-Plane (`LSB`), JPEG Ghost (`Q75`), Stereogram Decoder, RGB Histogram Analysis, Hidden Pixels, Color Adjustment, Edge Detection, Channel views, `ICC+` side-by-side strip, EXIF/GPS & thumbnail mismatch check, Metadata Summary & AI-origin label, C2PA Content Credentials, QR/Barcode decoder, Audio `.wav` LSB check, MP4/MOV `ftyp`/`mvhd`, ICO Favicon MurmurHash3 |
-| **Documents & Binaries** | Office `.rels` external links & remote templates, VBA macro detection, SVG active-script scanner, PDF `/JavaScript` & `/EmbeddedFiles`, PE imports, packers/compilers (`UPX`, `.NET`, `Go`, `Rust`, `PyInstaller`), per-section entropy & Authenticode signature presence, PEM certificate viewer, `.eml` headers & attachments, SQLite table browser |
-| **Threat Intel & DFIR** | YARA rules (`yara-python` + built-in fallback), live regex tester, 64-bucket sliding-window entropy profile, MITRE ATT&CK technique mapping, STIX 2.1 IOC export, printable executive HTML & JSON reports, side-by-side file diff, folder triage, optional local AV (`Windows Defender` / `ClamAV`) |
+| **Documents & Binaries** | Office `.rels` external links & remote templates, VBA macro detection, SVG active-script scanner, resilient PDF metadata/text and embedded-file inspection with malformed/encrypted handling, PDF `/JavaScript` & `/EmbeddedFiles`, PE imports, packers/compilers (`UPX`, `.NET`, `Go`, `Rust`, `PyInstaller`), per-section entropy & Authenticode signature presence, PEM certificate viewer, RFC 5322 `.eml` header detection, headers & attachment inventory, SQLite table browser |
+| **Threat Intel & DFIR** | YARA rules (`yara-python` preferred; explicit limited fallback for string groups, basic literals/hex patterns, and file-size comparisons; unsupported rules are reported, not approximated), live regex tester, deterministic 64-window entropy profile, MITRE ATT&CK technique mapping, STIX 2.1 IOC export, printable executive HTML & JSON reports, side-by-side file diff, folder triage, optional local AV (`Windows Defender` / `ClamAV`) |
 
 ---
 
@@ -70,6 +70,8 @@ python filedna.py verify <folder> baseline.json
 python filedna.py update-rules
 ```
 
+The local dashboard limits folder scans to the current user's home directory by default. Scans skip symlinks and are bounded by depth, file count, per-file size, and aggregate size limits. To allow additional scan roots, set `FILEDNA_SCAN_ROOTS` to absolute paths separated by the platform path separator before starting FileDNA (for example, on Windows: `$env:FILEDNA_SCAN_ROOTS = "C:\Cases;D:\Evidence"`). Custom YARA rules are stored only under the project `rules/` directory, limited to 1 MiB, and syntax-checked before saving.
+
 ---
 
 <details>
@@ -81,6 +83,7 @@ python filedna.py update-rules
 │   ├── checks.py         # Signatures, security checks, parasitic detection, C2PA, YARA, MITRE, XOR-PE, blocklist
 │   ├── decoders.py       # Format decoders, subprocess isolation, metadata summary, compare, HTML/STIX export
 │   ├── server.py         # Local HTTP server & API endpoints
+│   ├── http_common.py    # Shared HTTP validation, URL fetch and scan-root policy
 │   ├── av_scanner.py     # Optional local Defender / ClamAV scanner
 │   ├── photo.py          # Image forensics (ELA, noise, clone, bitplane, ghost, stereogram, histogram, ICC)
 │   └── dashboard.html    # Forensic dark-mode web UI

@@ -1,15 +1,93 @@
 import base64
 import json
+import os
+import re
 import secrets
 import threading
+import tempfile
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from decoders import compare_files, export_html_report, inspect
+try:
+    from .checks import _parse_yara_rules_text
+    from .decoders import compare_files, export_html_report, inspect
+    from .http_common import (
+        MAX_SCAN_DEPTH,
+        MAX_SCAN_FILE_SIZE,
+        MAX_SCAN_FILES,
+        MAX_SCAN_TOTAL_BYTES,
+        MAX_UPLOAD,
+        fetch_https,
+        resolve_scan_folder,
+        safe_name,
+        validate_content_length,
+        validate_extraction,
+    )
+except ImportError:
+    from checks import _parse_yara_rules_text
+    from decoders import compare_files, export_html_report, inspect
+    from http_common import (
+        MAX_SCAN_DEPTH,
+        MAX_SCAN_FILE_SIZE,
+        MAX_SCAN_FILES,
+        MAX_SCAN_TOTAL_BYTES,
+        MAX_UPLOAD,
+        fetch_https,
+        resolve_scan_folder,
+        safe_name,
+        validate_content_length,
+        validate_extraction,
+    )
 
-MAX = 64 * 1024 ** 2
+MAX = MAX_UPLOAD
+
+
+def save_yara_rule(rules_dir, name, content):
+    if not isinstance(name, str) or not name or "/" in name or "\\" in name:
+        raise ValueError("Rule name must be a filename, not a path.")
+    if not isinstance(content, str) or len(content.encode("utf-8")) > 1024 * 1024:
+        raise ValueError("Rule content must be text no larger than 1 MiB.")
+    if re.search(r"(?im)^\s*include\s+", content):
+        raise ValueError("YARA include directives are not allowed.")
+    try:
+        import yara
+    except ImportError:
+        try:
+            parsed_rules = _parse_yara_rules_text(content)
+        except (ValueError, re.error) as exc:
+            raise ValueError("Invalid YARA rule syntax.") from exc
+        if not parsed_rules:
+            raise ValueError("Rule content does not contain a valid YARA rule.")
+    else:
+        try:
+            yara.compile(source=content, includes=False)
+        except yara.Error as exc:
+            raise ValueError(f"Invalid YARA syntax: {exc}") from exc
+
+    rules_dir = Path(rules_dir)
+    if rules_dir.is_symlink():
+        raise ValueError("Rules directory must not be a symbolic link.")
+    rules_dir.mkdir(exist_ok=True)
+    rules_dir = rules_dir.resolve()
+    filename = safe_name(name)
+    if Path(filename).suffix.lower() not in (".yar", ".yara"):
+        raise ValueError("Rule filename must end in .yar or .yara.")
+    target = rules_dir / filename
+    if target.is_symlink() or target.resolve().parent != rules_dir:
+        raise ValueError("Invalid rule filename.")
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=rules_dir, delete=False) as temp:
+            temp.write(content)
+            temp_path = Path(temp.name)
+        temp_path.replace(target)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+    return filename
 
 
 def server():
@@ -45,9 +123,12 @@ def server():
                 return self.send_error(404)
             if self.path == "/api/rules":
                 rules_dir = Path(__file__).with_name("rules")
+                resolved_rules_dir = rules_dir.resolve()
                 items = []
                 if rules_dir.is_dir():
                     for p in sorted(rules_dir.glob("*.yar*")):
+                        if p.is_symlink() or not p.is_file() or p.resolve().parent != resolved_rules_dir:
+                            continue
                         items.append({"name": p.name, "content": p.read_text(encoding="utf-8", errors="replace")})
                 return self.reply(json.dumps({"rules": items}).encode())
             if self.path != "/":
@@ -65,8 +146,7 @@ def server():
                 return self.send_error(404)
             try:
                 length = int(self.headers["Content-Length"])
-                if not 0 <= length <= MAX:
-                    raise ValueError("Maximum request size is 64 MiB.")
+                validate_content_length(length)
                 with lock:
                     raw = self.rfile.read(length)
                     if len(raw) != length:
@@ -75,9 +155,8 @@ def server():
                     if self.path == "/api/extract":
                         offset = int(self.headers.get("X-Offset", "0"))
                         size = int(self.headers.get("X-Size", str(len(raw) - offset)))
-                        if offset < 0 or size < 0 or offset + size > len(raw):
-                            raise ValueError("Invalid extraction range.")
-                        dl_name = re_safe_name(unquote(self.headers.get("X-Download-Name", "extracted.bin")))
+                        validate_extraction(len(raw), offset, size)
+                        dl_name = safe_name(unquote(self.headers.get("X-Download-Name", "extracted.bin")))
                         return self.reply(
                             raw[offset:offset + size],
                             mime="application/octet-stream",
@@ -98,12 +177,35 @@ def server():
 
                     if self.path == "/api/scan-folder":
                         payload = json.loads(raw.decode("utf-8"))
-                        folder = Path(payload["path"]).expanduser().resolve()
-                        if not folder.is_dir():
-                            raise ValueError(f"Not a directory: {folder}")
+                        folder = resolve_scan_folder(payload.get("path"))
                         results = []
-                        for p in sorted(folder.rglob("*")):
-                            if p.is_file() and p.stat().st_size <= MAX:
+                        total_bytes = 0
+                        truncated = False
+                        stop_scan = False
+                        for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+                            current = Path(dirpath)
+                            depth = len(current.relative_to(folder).parts)
+                            if depth >= MAX_SCAN_DEPTH and dirnames:
+                                truncated = True
+                            dirnames[:] = sorted(
+                                name for name in dirnames
+                                if depth < MAX_SCAN_DEPTH and not (current / name).is_symlink()
+                            )
+                            for filename in sorted(filenames):
+                                p = current / filename
+                                if p.is_symlink() or not p.is_file():
+                                    continue
+                                resolved = p.resolve()
+                                if not resolved.is_relative_to(folder):
+                                    continue
+                                size = p.stat().st_size
+                                if size > MAX_SCAN_FILE_SIZE:
+                                    truncated = True
+                                    continue
+                                if len(results) >= MAX_SCAN_FILES or total_bytes + size > MAX_SCAN_TOTAL_BYTES:
+                                    truncated = True
+                                    stop_scan = True
+                                    break
                                 rep = inspect(p.read_bytes(), p.name, isolate=False)
                                 ov = rep["Overview"]
                                 sm = rep["Summary"]
@@ -118,32 +220,29 @@ def server():
                                     "counts": sm["counts"],
                                     "findings_count": sm["total"],
                                 })
-                                if len(results) >= 500:
-                                    break
-                        return self.reply(json.dumps({"folder": str(folder), "files": results}).encode())
+                                total_bytes += size
+                            if stop_scan:
+                                break
+                        return self.reply(json.dumps({
+                            "folder": str(folder),
+                            "files": results,
+                            "truncated": truncated,
+                        }).encode())
 
                     if self.path == "/api/fetch-url":
-                        import urllib.request
                         payload = json.loads(raw.decode("utf-8"))
                         url = payload.get("url", "")
-                        if not url.startswith("https://"):
-                            raise ValueError("Use a public HTTPS URL.")
-                        req = urllib.request.Request(url, headers={"User-Agent": "FileDNA/1.0"})
-                        with urllib.request.urlopen(req, timeout=20) as resp:
-                            fetched = resp.read(MAX + 1)
-                            if len(fetched) > MAX:
-                                raise ValueError("Over 64 MiB")
-                            ct = resp.headers.get("Content-Type", "application/octet-stream")
-                        return self.reply(fetched, mime=ct.split(";")[0].strip() or "application/octet-stream")
+                        fetched, ct = fetch_https(url)
+                        return self.reply(fetched, mime=ct)
 
                     if self.path == "/api/rules":
                         payload = json.loads(raw.decode("utf-8"))
-                        rname = re_safe_name(payload.get("name", "custom.yar"))
-                        if not rname.endswith((".yar", ".yara")):
-                            rname += ".yar"
                         rules_dir = Path(__file__).with_name("rules")
-                        rules_dir.mkdir(exist_ok=True)
-                        (rules_dir / rname).write_text(payload.get("content", ""), encoding="utf-8")
+                        rname = save_yara_rule(
+                            rules_dir,
+                            payload.get("name", "custom.yar"),
+                            payload.get("content", ""),
+                        )
                         return self.reply(json.dumps({"saved": rname}).encode())
 
                     if self.path == "/api/export-html":
@@ -172,8 +271,7 @@ def server():
 
 
 def re_safe_name(name):
-    cleaned = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)
-    return cleaned[:120] or "extracted.bin"
+    return safe_name(name)
 
 
 def launch():

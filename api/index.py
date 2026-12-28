@@ -1,7 +1,6 @@
 import base64
 import json
 import sys
-import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import unquote
@@ -12,7 +11,7 @@ if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
 from src.filedna.decoders import compare_files, export_html_report, inspect  # noqa: E402
-from src.filedna.server import MAX, re_safe_name  # noqa: E402
+from src.filedna.http_common import fetch_https, safe_name, validate_content_length, validate_extraction  # noqa: E402
 
 TOKEN = "vercel-filedna"
 PAGE = (PKG / "dashboard.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).encode("utf-8")
@@ -26,6 +25,10 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; connect-src 'self' https:; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        )
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -37,7 +40,10 @@ class handler(BaseHTTPRequestHandler):
             rules_dir = ROOT / "rules"
             items = []
             if rules_dir.is_dir():
+                resolved_rules_dir = rules_dir.resolve()
                 for p in sorted(rules_dir.glob("*.yar*")):
+                    if p.is_symlink() or not p.is_file() or p.resolve().parent != resolved_rules_dir:
+                        continue
                     items.append({"name": p.name, "content": p.read_text(encoding="utf-8", errors="replace")})
             return self.reply(json.dumps({"rules": items}).encode())
         self.reply(PAGE, mime="text/html")
@@ -45,13 +51,15 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 <= length <= MAX:
-                raise ValueError("Maximum request size is 64 MiB.")
+            validate_content_length(length)
             raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError("Incomplete upload")
             if self.path == "/api/extract":
                 offset = int(self.headers.get("X-Offset", "0"))
                 size = int(self.headers.get("X-Size", str(len(raw) - offset)))
-                dl_name = re_safe_name(unquote(self.headers.get("X-Download-Name", "extracted.bin")))
+                validate_extraction(len(raw), offset, size)
+                dl_name = safe_name(unquote(self.headers.get("X-Download-Name", "extracted.bin")))
                 return self.reply(
                     raw[offset:offset + size],
                     mime="application/octet-stream",
@@ -76,13 +84,8 @@ class handler(BaseHTTPRequestHandler):
             if self.path == "/api/fetch-url":
                 payload = json.loads(raw.decode("utf-8"))
                 url = payload.get("url", "")
-                if not url.startswith("https://"):
-                    raise ValueError("Use a public HTTPS URL.")
-                req = urllib.request.Request(url, headers={"User-Agent": "FileDNA/1.0"})
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    fetched = resp.read(MAX + 1)
-                    ct = resp.headers.get("Content-Type", "application/octet-stream")
-                return self.reply(fetched, mime=ct.split(";")[0].strip() or "application/octet-stream")
+                fetched, ct = fetch_https(url)
+                return self.reply(fetched, mime=ct)
             if "X-Photo" in self.headers:
                 from src.filedna import photo
                 png, note = photo.view(raw, **json.loads(self.headers["X-Photo"]))

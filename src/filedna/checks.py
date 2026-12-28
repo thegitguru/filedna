@@ -1,3 +1,5 @@
+import base64
+import binascii
 import hashlib
 import math
 import re
@@ -112,6 +114,19 @@ def entropy(data):
     return -sum(c / n * math.log2(c / n) for c in counts.values()) if n else 0.0
 
 
+def entropy_profile(data):
+    """Return one rounded entropy measurement for each of evenly partitioned byte ranges."""
+    buckets = 64
+    length = len(data)
+    base_size, remainder = divmod(length, buckets)
+    profile = []
+    for index in range(buckets):
+        start = index * base_size + min(index, remainder)
+        end = start + base_size + (1 if index < remainder else 0)
+        profile.append(round(entropy(data[start:end]), 2))
+    return profile
+
+
 def identify(data):
     for magic, off, name, exts in SIGNATURES:
         if len(data) >= off + len(magic) and data[off:off + len(magic)] == magic:
@@ -142,6 +157,9 @@ def has_double_extension(filename):
     parts = Path(filename).name.lower().split(".")
     if len(parts) < 3:
         return False
+    last_ext = "." + parts[-1]
+    prev_ext = "." + parts[-2]
+    return last_ext in EXECUTABLE_EXTS and prev_ext in DECOY_EXTS
 
 
 def scan_secrets(data):
@@ -155,7 +173,7 @@ def scan_secrets(data):
     hits = []
     sample = data[:524288]
     for label, rx in patterns:
-        m = rx.search(sample)
+        m = re.search(rx, sample)
         if m:
             val = m.group(0).decode("ascii", "replace")
             hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
@@ -229,7 +247,7 @@ def is_path_traversal(entry_name):
 
 
 def detect_c2pa(data, ftype):
-    """Detect Content Credentials (C2PA / JUMBF) markers and always label them as unverified."""
+    """Detect C2PA markers and report readable metadata without claiming signature verification."""
     markers = []
     if b"c2pa" in data or b"jumb" in data or b"caBX" in data or b"urn:c2pa:" in data:
         for tag, label in (
@@ -247,44 +265,60 @@ def detect_c2pa(data, ftype):
     # Try to extract a readable claim_generator string if present
     gen_match = re.search(rb"claim_generator[\x00-\x20\"':]{1,8}([A-Za-z0-9_.\-/ ]{3,80})", data)
     generator = gen_match.group(1).decode("ascii", "replace").strip() if gen_match else None
-    status = "unverified"
-    note = "Content Credentials (C2PA) metadata was found, but cryptographic signature verification is not performed (unverified)."
+    metadata_readable = False
+    note = "C2PA markers were detected; cryptographic signature verification was not performed."
     manifest_details = {}
+    warning = None
     try:
         import c2pa  # type: ignore
+    except ImportError:
+        warning = "C2PA markers were found, but c2pa-python is not installed."
+    else:
         import io as _io
         import json as _json
-        fmt = "image/jpeg" if "JPEG" in ftype else "image/png" if "PNG" in ftype else "application/octet-stream"
-        reader = c2pa.Reader(fmt, _io.BytesIO(data))
-        manifest_json = reader.json()
-        if manifest_json:
-            status = "verified"
-            note = "Content Credentials (C2PA) manifest verified via c2pa-python."
-            parsed = _json.loads(manifest_json)
-            active_id = parsed.get("active_manifest")
-            active = parsed.get("manifests", {}).get(active_id, {})
-            if active:
-                generator = active.get("claim_generator") or generator
-                manifest_details = {
-                    "claim_generator": active.get("claim_generator"),
-                    "title": active.get("title"),
-                    "format": active.get("format"),
-                    "instance_id": active.get("instance_id"),
-                    "assertions": [a.get("label") for a in active.get("assertions", []) if a.get("label")],
-                    "signature_issuer": active.get("signature_info", {}).get("issuer"),
-                }
-                manifest_details = {k: v for k, v in manifest_details.items() if v}
-    except ImportError:
-        pass
-    except Exception:
-        status = "unverified"
+        try:
+            fmt = "image/jpeg" if "JPEG" in ftype else "image/png" if "PNG" in ftype else "application/octet-stream"
+            reader = c2pa.Reader(fmt, _io.BytesIO(data))
+            manifest_json = reader.json()
+            if manifest_json:
+                parsed = _json.loads(manifest_json) if isinstance(manifest_json, (str, bytes, bytearray)) else manifest_json
+                if not isinstance(parsed, dict):
+                    raise ValueError("C2PA manifest metadata was not a JSON object.")
+                metadata_readable = True
+                note = "C2PA manifest metadata was readable; cryptographic signature verification was not performed, so the credentials remain unverified."
+                active_id = parsed.get("active_manifest")
+                manifests = parsed.get("manifests", {})
+                active = manifests.get(active_id, {}) if isinstance(manifests, dict) else {}
+                if isinstance(active, dict):
+                    generator = active.get("claim_generator") or generator
+                    signature_info = active.get("signature_info", {})
+                    assertions = active.get("assertions", [])
+                    manifest_details = {
+                        "claim_generator": active.get("claim_generator"),
+                        "title": active.get("title"),
+                        "format": active.get("format"),
+                        "instance_id": active.get("instance_id"),
+                        "assertions": [a.get("label") for a in assertions if isinstance(a, dict) and a.get("label")]
+                        if isinstance(assertions, list) else [],
+                        "signature_issuer": signature_info.get("issuer")
+                        if isinstance(signature_info, dict) else None,
+                    }
+                    manifest_details = {k: v for k, v in manifest_details.items() if v}
+            else:
+                warning = "C2PA markers were found, but the optional parser returned no manifest metadata."
+        except (c2pa.C2paError, ValueError, TypeError, OSError, RuntimeError) as exc:
+            warning = f"C2PA metadata could not be parsed: {str(exc)[:200]}"
     out = {
         "present": True,
-        "status": status,
+        "status": "unverified",
+        "metadata_readable": metadata_readable,
+        "verification_performed": False,
         "markers": markers,
         "claim_generator": generator,
         "note": note,
     }
+    if warning:
+        out["warning"] = warning
     out.update(manifest_details)
     return out
 
@@ -302,16 +336,139 @@ def _find_eof_offset(data, ftype):
     return -1
 
 
+def _zip_eocd_candidates(data, limit=64):
+    signature = b"PK\x05\x06"
+    candidates = []
+    cursor = len(data)
+    while len(candidates) < limit:
+        position = data.rfind(signature, 0, cursor)
+        if position < 0:
+            break
+        candidates.append(position)
+        cursor = position
+    return candidates
+
+
+def _validated_zip_end(data, start, end_candidates):
+    """Return the end of a structurally valid non-ZIP64 archive starting at start."""
+    local_signature = b"PK\x03\x04"
+    central_signature = b"PK\x01\x02"
+    if start < 0 or data[start:start + 4] != local_signature:
+        return None
+
+    for end in end_candidates:
+        if end < start + 30 or end + 22 > len(data):
+            continue
+
+        disk = int.from_bytes(data[end + 4:end + 6], "little")
+        central_disk = int.from_bytes(data[end + 6:end + 8], "little")
+        disk_entries = int.from_bytes(data[end + 8:end + 10], "little")
+        total_entries = int.from_bytes(data[end + 10:end + 12], "little")
+        central_size = int.from_bytes(data[end + 12:end + 16], "little")
+        central_offset = int.from_bytes(data[end + 16:end + 20], "little")
+        comment_size = int.from_bytes(data[end + 20:end + 22], "little")
+        archive_end = end + 22 + comment_size
+        if (
+            archive_end > len(data)
+            or disk != 0
+            or central_disk != 0
+            or disk_entries != total_entries
+            or total_entries == 0
+            or total_entries in (0xFFFF,)
+            or central_size == 0xFFFFFFFF
+            or central_offset == 0xFFFFFFFF
+            or total_entries > 2000
+            or central_size > 8 * 1024 * 1024
+            or start + central_offset + central_size != end
+        ):
+            continue
+
+        central_pos = start + central_offset
+        central_end = central_pos + central_size
+        valid = True
+        for _entry in range(total_entries):
+            if central_pos + 46 > central_end or data[central_pos:central_pos + 4] != central_signature:
+                valid = False
+                break
+            flags = int.from_bytes(data[central_pos + 8:central_pos + 10], "little")
+            method = int.from_bytes(data[central_pos + 10:central_pos + 12], "little")
+            crc = int.from_bytes(data[central_pos + 16:central_pos + 20], "little")
+            compressed = int.from_bytes(data[central_pos + 20:central_pos + 24], "little")
+            uncompressed = int.from_bytes(data[central_pos + 24:central_pos + 28], "little")
+            name_size = int.from_bytes(data[central_pos + 28:central_pos + 30], "little")
+            extra_size = int.from_bytes(data[central_pos + 30:central_pos + 32], "little")
+            entry_comment_size = int.from_bytes(data[central_pos + 32:central_pos + 34], "little")
+            entry_disk = int.from_bytes(data[central_pos + 34:central_pos + 36], "little")
+            local_offset = int.from_bytes(data[central_pos + 42:central_pos + 46], "little")
+            record_size = 46 + name_size + extra_size + entry_comment_size
+            record_end = central_pos + record_size
+            if (
+                record_end > central_end
+                or entry_disk != 0
+                or compressed == 0xFFFFFFFF
+                or uncompressed == 0xFFFFFFFF
+                or local_offset == 0xFFFFFFFF
+            ):
+                valid = False
+                break
+
+            local_pos = start + local_offset
+            if local_pos + 30 > central_pos or data[local_pos:local_pos + 4] != local_signature:
+                valid = False
+                break
+            local_flags = int.from_bytes(data[local_pos + 6:local_pos + 8], "little")
+            local_method = int.from_bytes(data[local_pos + 8:local_pos + 10], "little")
+            local_crc = int.from_bytes(data[local_pos + 14:local_pos + 18], "little")
+            local_compressed = int.from_bytes(data[local_pos + 18:local_pos + 22], "little")
+            local_uncompressed = int.from_bytes(data[local_pos + 22:local_pos + 26], "little")
+            local_name_size = int.from_bytes(data[local_pos + 26:local_pos + 28], "little")
+            local_extra_size = int.from_bytes(data[local_pos + 28:local_pos + 30], "little")
+            data_pos = local_pos + 30 + local_name_size + local_extra_size
+            local_end = data_pos + compressed
+            if (
+                local_end > central_pos
+                or local_flags != flags
+                or local_method != method
+                or data[local_pos + 30:local_pos + 30 + local_name_size]
+                != data[central_pos + 46:central_pos + 46 + name_size]
+            ):
+                valid = False
+                break
+            if not (flags & 0x0008) and (local_crc != crc or local_compressed != compressed or local_uncompressed != uncompressed):
+                valid = False
+                break
+            if flags & 0x0008 and (
+                local_crc not in (0, crc)
+                or local_compressed not in (0, compressed)
+                or local_uncompressed not in (0, uncompressed)
+            ):
+                valid = False
+                break
+            central_pos = record_end
+
+        if valid and central_pos == central_end:
+            return archive_end
+    return None
+
+
 def find_carvable_segments(data, ftype):
     """Identify appended or embedded file segments for safe download-only extraction."""
     segments = []
-    seen_offsets = set()
+    covered_ranges = []
+    zip_eocd_candidates = _zip_eocd_candidates(data)
 
     end = _find_eof_offset(data, ftype)
     if 0 <= end < len(data):
         tail = data[end:]
         if len(tail) > 0:
             kind, _ = identify(tail)
+            confidence = "EOF marker"
+            if kind == "ZIP container":
+                if _validated_zip_end(data, end, zip_eocd_candidates) is None:
+                    kind = "Unknown binary"
+                    confidence = "EOF marker; ZIP structure not validated"
+                else:
+                    confidence = "structurally validated"
             segments.append({
                 "id": f"appended_{end}",
                 "offset": end,
@@ -320,8 +477,9 @@ def find_carvable_segments(data, ftype):
                 "sha256": hashlib.sha256(tail).hexdigest(),
                 "filename": f"extracted_appended_{end}.bin",
                 "reason": "Appended data after end-of-file marker",
+                "confidence": confidence,
             })
-            seen_offsets.add(end)
+            covered_ranges.append((end, len(data)))
 
     if ftype != "ZIP container":
         embedded_sigs = (
@@ -332,8 +490,33 @@ def find_carvable_segments(data, ftype):
             (b"MZ", "Windows PE", ".exe.bin", 200),
         )
         for magic, label, ext, min_off in embedded_sigs:
+            if label == "ZIP":
+                pos = data.find(magic, min_off)
+                attempts = 0
+                while pos >= min_off and attempts < 64:
+                    attempts += 1
+                    if any(start <= pos < finish for start, finish in covered_ranges):
+                        pos = data.find(magic, pos + 1)
+                        continue
+                    zip_end = _validated_zip_end(data, pos, zip_eocd_candidates)
+                    if zip_end is not None:
+                        chunk = data[pos:zip_end]
+                        segments.append({
+                            "id": f"embedded_{pos}",
+                            "offset": pos,
+                            "size": len(chunk),
+                            "type": label,
+                            "sha256": hashlib.sha256(chunk).hexdigest(),
+                            "filename": f"extracted_{label.lower()}_{pos}{ext}",
+                            "reason": f"Embedded structurally valid {label} archive at offset {pos}",
+                            "confidence": "structurally validated",
+                        })
+                        covered_ranges.append((pos, zip_end))
+                    pos = data.find(magic, pos + 1)
+                continue
+
             pos = data.find(magic, min_off)
-            if pos >= min_off and pos not in seen_offsets:
+            if pos >= min_off and not any(start <= pos < finish for start, finish in covered_ranges):
                 if label == "Windows PE" and b"This program cannot be run in DOS mode" not in data[pos:pos + 256]:
                     continue
                 chunk = data[pos:]
@@ -345,8 +528,9 @@ def find_carvable_segments(data, ftype):
                     "sha256": hashlib.sha256(chunk).hexdigest(),
                     "filename": f"extracted_{label.lower().replace(' ', '_')}_{pos}{ext}",
                     "reason": f"Embedded {label} signature at offset {pos}",
+                    "confidence": "signature only",
                 })
-                seen_offsets.add(pos)
+                covered_ranges.append((pos, len(data)))
 
     return segments
 
@@ -408,49 +592,259 @@ def structure_checks(data, ftype, findings):
 # --- Pure-Python YARA-subset fallback + optional yara-python support ---
 
 def _parse_yara_rules_text(text):
-    """Parse a lightweight subset of YARA rules (meta, strings, condition: any/all of them)."""
+    """Parse the deliberately limited pure-Python YARA fallback subset."""
     rules = []
-    rule_re = re.compile(r"rule\s+([A-Za-z_]\w*)\s*\{(.*?)\}", re.S)
+    rule_re = re.compile(
+        r"(?ms)^[ \t]*(?:(?:private|global)[ \t]+)*rule[ \t]+([A-Za-z_]\w*)"
+        r"(?:[ \t]*:[ \t]*[A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)?[ \t]*\{(.*?)^[ \t]*\}"
+    )
     for m in rule_re.finditer(text):
         name = m.group(1)
         body = m.group(2)
         strings = {}
-        cond = "any of them"
-        sec_str = re.search(r"strings\s*:(.*?)(?:condition\s*:|\Z)", body, re.S)
-        sec_cond = re.search(r"condition\s*:(.*)", body, re.S)
-        if sec_cond:
-            cond = sec_cond.group(1).strip()
+        unsupported = []
+        sec_str = re.search(
+            r"(?ms)^[ \t]*strings[ \t]*:[ \t]*(.*?)(?=^[ \t]*(?:condition|meta)[ \t]*:|\Z)",
+            body,
+        )
+        sec_cond = re.search(r"(?ms)^[ \t]*condition[ \t]*:[ \t]*(.*)\Z", body)
         if sec_str:
             for line in sec_str.group(1).splitlines():
                 line = line.strip()
-                if not line or line.startswith("//"):
+                if not line or line.startswith(("//", "/*", "*", "*/")):
                     continue
                 sm = re.match(r"(\$\w+)\s*=\s*(.+)", line)
                 if not sm:
+                    unsupported.append("Unsupported string declaration.")
                     continue
                 var, val = sm.group(1), sm.group(2).strip()
-                if val.startswith('"') and '"' in val[1:]:
-                    end_q = val.rfind('"')
-                    lit = val[1:end_q].encode("utf-8", "replace")
-                    nocase = "nocase" in val[end_q + 1:]
-                    flags = re.I if nocase else 0
-                    strings[var] = re.compile(re.escape(lit), flags)
-                elif val.startswith("/") and "/" in val[1:]:
-                    end_r = val.rfind("/")
-                    pat = val[1:end_r].encode("utf-8", "replace")
-                    nocase = "i" in val[end_r + 1:]
-                    strings[var] = re.compile(pat, re.I if nocase else 0)
-                elif val.startswith("{") and val.endswith("}"):
-                    hex_tokens = val[1:-1].split()
-                    pat_bytes = b"".join(b"." if t == "??" else bytes.fromhex(t) for t in hex_tokens)
-                    strings[var] = re.compile(pat_bytes, re.S)
-        rules.append({"name": name, "strings": strings, "condition": cond})
+                try:
+                    if var in strings:
+                        raise ValueError("Duplicate string identifier.")
+                    literal = re.fullmatch(r'"((?:\\.|[^"\\])*)"\s*(.*)', val, re.S)
+                    regex = re.fullmatch(r"/((?:\\.|[^/\\])*)/([A-Za-z ]*)", val, re.S)
+                    hex_string = re.fullmatch(r"\{(.*?)\}\s*([A-Za-z ]*)", val, re.S)
+                    if literal:
+                        raw = _decode_yara_literal(literal.group(1))
+                        modifiers = set(literal.group(2).lower().split())
+                        if modifiers - {"ascii", "wide", "nocase"}:
+                            raise ValueError("Literal string modifier is unsupported.")
+                        variants = []
+                        if not modifiers or "ascii" in modifiers:
+                            variants.append(re.escape(raw))
+                        if "wide" in modifiers:
+                            variants.append(re.escape(b"".join(bytes((byte, 0)) for byte in raw)))
+                        if not variants:
+                            raise ValueError("Literal string has no supported encoding.")
+                        pattern = variants[0] if len(variants) == 1 else b"(?:" + b"|".join(variants) + b")"
+                        strings[var] = re.compile(pattern, re.I if "nocase" in modifiers else 0)
+                    elif regex:
+                        modifiers = set(regex.group(2).lower().split())
+                        if modifiers - {"ascii", "nocase"}:
+                            raise ValueError("Regular-expression modifier is unsupported.")
+                        strings[var] = re.compile(
+                            regex.group(1).encode("ascii"),
+                            re.I if "nocase" in modifiers else 0,
+                        )
+                    elif hex_string:
+                        if hex_string.group(2).strip():
+                            raise ValueError("Hex string modifiers are unsupported.")
+                        tokens = hex_string.group(1).split()
+                        if not tokens:
+                            raise ValueError("Hex string is empty.")
+                        pattern = bytearray()
+                        for token in tokens:
+                            if token == "??":
+                                pattern.extend(b".")
+                            elif re.fullmatch(r"[0-9a-fA-F]{2}", token):
+                                pattern.extend(re.escape(bytes((int(token, 16),))))
+                            else:
+                                raise ValueError("Only complete bytes and ?? wildcards are supported in hex strings.")
+                        strings[var] = re.compile(bytes(pattern), re.S)
+                    else:
+                        raise ValueError("String type is unsupported.")
+                except (ValueError, UnicodeEncodeError, re.error) as exc:
+                    unsupported.append(str(exc))
+
+        if not sec_cond or not sec_cond.group(1).strip():
+            unsupported.append("Rule has no supported condition section.")
+            condition = None
+        else:
+            try:
+                condition = _parse_yara_condition(sec_cond.group(1), strings)
+            except ValueError as exc:
+                unsupported.append(str(exc))
+                condition = None
+        rules.append({
+            "name": name,
+            "strings": strings,
+            "condition": condition,
+            "unsupported": "; ".join(dict.fromkeys(unsupported)) or None,
+        })
     return rules
+
+
+def _decode_yara_literal(value):
+    output = bytearray()
+    index = 0
+    escapes = {"n": b"\n", "r": b"\r", "t": b"\t", "0": b"\x00", "\\": b"\\", '"': b'"'}
+    while index < len(value):
+        if value[index] != "\\":
+            output.extend(value[index].encode("utf-8"))
+            index += 1
+            continue
+        index += 1
+        if index >= len(value):
+            raise ValueError("Literal string ends with an incomplete escape.")
+        char = value[index]
+        if char == "x" and index + 2 < len(value) and re.fullmatch(r"[0-9a-fA-F]{2}", value[index + 1:index + 3]):
+            output.append(int(value[index + 1:index + 3], 16))
+            index += 3
+        elif char in escapes:
+            output.extend(escapes[char])
+            index += 1
+        else:
+            raise ValueError("Literal string escape is unsupported.")
+    return bytes(output)
+
+
+def _parse_yara_condition(expression, strings):
+    tokens = []
+    position = 0
+    while position < len(expression):
+        if expression[position].isspace():
+            position += 1
+            continue
+        remaining = expression[position:]
+        group = re.match(r"(?i)(any|all)\s+of\s+(them|\(\s*\$[\w*]+(?:\s*,\s*\$[\w*]+)*\s*\))", remaining)
+        if group:
+            mode = group.group(1).lower()
+            if group.group(2).lower() == "them":
+                selected = list(strings)
+            else:
+                selectors = re.findall(r"\$([\w*]+)", group.group(2))
+                selected = []
+                for selector in selectors:
+                    matches = [key for key in strings if key[1:].startswith(selector[:-1])] if selector.endswith("*") else ["$" + selector]
+                    selected.extend(key for key in matches if key in strings and key not in selected)
+            if not selected:
+                raise ValueError("String group selects no declared strings.")
+            tokens.append(("atom", ("group", mode, selected)))
+            position += group.end()
+            continue
+
+        size = re.match(r"(?i)filesize\s*(==|!=|<=|>=|<|>)\s*(\d+)\s*(B|KB|MB|GB)?(?![\w])", remaining)
+        if size:
+            units = {"b": 1, "kb": 1024, "mb": 1024 ** 2, "gb": 1024 ** 3}
+            multiplier = units.get((size.group(3) or "b").lower(), 1)
+            tokens.append(("atom", ("size", size.group(1), int(size.group(2)) * multiplier)))
+            position += size.end()
+            continue
+
+        operator = re.match(r"(?i)(and|or|not)\b", remaining)
+        if operator:
+            tokens.append((operator.group(1).lower(), None))
+            position += operator.end()
+            continue
+        if remaining[0] in "()":
+            tokens.append((remaining[0], None))
+            position += 1
+            continue
+        boolean = re.match(r"(?i)(true|false)\b", remaining)
+        if boolean:
+            tokens.append(("atom", ("boolean", boolean.group(1).lower() == "true")))
+            position += boolean.end()
+            continue
+        string_ref = re.match(r"(\$[A-Za-z_]\w*)\b", remaining)
+        if string_ref:
+            ref = string_ref.group(1)
+            if ref not in strings:
+                raise ValueError(f"Condition references undeclared string {ref}.")
+            tokens.append(("atom", ("string", ref)))
+            position += string_ref.end()
+            continue
+        raise ValueError(f"Unsupported YARA condition near: {remaining[:40].strip()!r}.")
+
+    index = 0
+
+    def primary():
+        nonlocal index
+        if index >= len(tokens):
+            raise ValueError("YARA condition ended unexpectedly.")
+        kind, value = tokens[index]
+        if kind == "(":
+            index += 1
+            node = disjunction()
+            if index >= len(tokens) or tokens[index][0] != ")":
+                raise ValueError("YARA condition has unmatched parentheses.")
+            index += 1
+            return node
+        if kind == "atom":
+            index += 1
+            return value
+        raise ValueError("Expected a YARA condition term.")
+
+    def negation():
+        nonlocal index
+        if index < len(tokens) and tokens[index][0] == "not":
+            index += 1
+            return ("not", negation())
+        return primary()
+
+    def conjunction():
+        nonlocal index
+        node = negation()
+        while index < len(tokens) and tokens[index][0] == "and":
+            index += 1
+            node = ("and", node, negation())
+        return node
+
+    def disjunction():
+        nonlocal index
+        node = conjunction()
+        while index < len(tokens) and tokens[index][0] == "or":
+            index += 1
+            node = ("or", node, conjunction())
+        return node
+
+    if not tokens:
+        raise ValueError("YARA condition is empty.")
+    condition = disjunction()
+    if index != len(tokens):
+        raise ValueError("YARA condition contains unsupported or misplaced operators.")
+    return condition
+
+
+def _evaluate_yara_condition(condition, hits, filesize):
+    kind = condition[0]
+    if kind == "boolean":
+        return condition[1]
+    if kind == "string":
+        return hits[condition[1]]
+    if kind == "group":
+        values = [hits[key] for key in condition[2]]
+        return all(values) if condition[1] == "all" else any(values)
+    if kind == "size":
+        operators = {
+            "==": lambda a, b: a == b,
+            "!=": lambda a, b: a != b,
+            "<": lambda a, b: a < b,
+            "<=": lambda a, b: a <= b,
+            ">": lambda a, b: a > b,
+            ">=": lambda a, b: a >= b,
+        }
+        return operators[condition[1]](filesize, condition[2])
+    if kind == "not":
+        return not _evaluate_yara_condition(condition[1], hits, filesize)
+    if kind == "and":
+        return _evaluate_yara_condition(condition[1], hits, filesize) and _evaluate_yara_condition(condition[2], hits, filesize)
+    if kind == "or":
+        return _evaluate_yara_condition(condition[1], hits, filesize) or _evaluate_yara_condition(condition[2], hits, filesize)
+    raise ValueError("Unknown parsed YARA condition node.")
 
 
 def run_yara(data, rules_dir=None, rules_text=None):
     """Run YARA rules from rules_dir or rules_text against data. Uses yara-python if available."""
-    matches = []
     sources = []
     if rules_text:
         sources.append(("inline", rules_text))
@@ -467,34 +861,53 @@ def run_yara(data, rules_dir=None, rules_text=None):
                 sources.append((p.name, p.read_text(encoding="utf-8", errors="replace")))
 
     if not sources:
-        return matches
-
+        return []
     try:
         import yara  # type: ignore
-        for src_name, src_text in sources:
-            compiled = yara.compile(source=src_text)
-            for ym in compiled.match(data=data):
-                matches.append({"rule": ym.rule, "source": src_name, "tags": list(ym.tags)})
-        return matches
     except ImportError:
-        pass
-    except Exception:
-        pass
+        return _run_yara_fallback(data, sources)
 
-    for src_name, src_text in sources:
-        for rule in _parse_yara_rules_text(src_text):
-            if not rule["strings"]:
-                continue
-            hits = {k: bool(rx.search(data)) for k, rx in rule["strings"].items()}
-            cond = rule["condition"].lower()
-            matched = all(hits.values()) if "all of them" in cond else any(hits.values())
-            if matched:
-                matches.append({
+    results = []
+    for source_name, source_text in sources:
+        try:
+            compiled = yara.compile(source=source_text, includes=False)
+            for match in compiled.match(data=data):
+                results.append({"rule": match.rule, "source": source_name, "tags": list(match.tags)})
+        except yara.Error as exc:
+            results.append({
+                "source": source_name,
+                "error": f"YARA engine could not evaluate this source: {str(exc)[:200]}",
+            })
+    return results
+
+
+def _run_yara_fallback(data, sources):
+    results = []
+    for source_name, source_text in sources:
+        try:
+            rules = _parse_yara_rules_text(source_text)
+        except (ValueError, UnicodeEncodeError, re.error) as exc:
+            results.append({"source": source_name, "error": f"Fallback parser failed: {str(exc)[:200]}"})
+            continue
+        if not rules:
+            results.append({"source": source_name, "error": "No supported YARA rule definitions were found."})
+            continue
+        for rule in rules:
+            if rule["unsupported"]:
+                results.append({
                     "rule": rule["name"],
-                    "source": src_name,
-                    "matched_strings": [k for k, v in hits.items() if v],
+                    "source": source_name,
+                    "error": f"Fallback does not support this rule: {rule['unsupported'][:200]}",
                 })
-    return matches
+                continue
+            hits = {key: bool(pattern.search(data)) for key, pattern in rule["strings"].items()}
+            if _evaluate_yara_condition(rule["condition"], hits, len(data)):
+                results.append({
+                    "rule": rule["name"],
+                    "source": source_name,
+                    "matched_strings": [key for key, matched in hits.items() if matched],
+                })
+    return results
 
 
 def build_summary(findings):
@@ -521,203 +934,63 @@ def build_summary(findings):
 
 
 def deobfuscate_payloads(data, limit=10):
-    """Safely decode Base64, PowerShell -EncodedCommand (UTF-16LE), and hex-escaped strings."""
-    import base64
+    """Decode bounded textual Base64, PowerShell EncodedCommand, and hex-escaped payloads."""
+    if not isinstance(limit, int):
+        raise TypeError("limit must be an integer.")
+    limit = min(max(limit, 0), 32)
+    if not limit:
+        return []
+
+    max_matches_per_kind = 256
+    max_encoded_chars = 8192
+    sample = data
     decoded = []
-    # PowerShell -EncodedCommand <b64>
-    for m in re.finditer(rb"(?i)(?:-enc|-encodedcommand)\s+([A-Za-z0-9+/=]{16,2048})", data):
+    seen_payloads = set()
+
+    def add_text(kind, offset, raw, encoding):
+        if raw in seen_payloads:
+            return
         try:
-            raw = base64.b64decode(m.group(1), validate=True)
-            txt = raw.decode("utf-16-le", "replace")
-            if sum(c.isprintable() or c in "\r\n\t" for c in txt) / max(len(txt), 1) > 0.8:
-                decoded.append({"kind": "PowerShell EncodedCommand", "offset": m.start(), "preview": txt[:512]})
-        except Exception:
-            pass
-        if len(decoded) >= limit:
-            return decoded
+            text = raw.decode(encoding, "strict")
+        except UnicodeDecodeError:
+            return
+        printable = sum(char.isprintable() or char in "\r\n\t" for char in text)
+        if not text or printable / len(text) < 0.8:
+            return
+        seen_payloads.add(raw)
+        decoded.append({"kind": kind, "offset": offset, "preview": text[:512]})
 
-
-def detect_xor_pe(data):
-    """Detect single-byte XOR-encoded Windows PE DOS stub."""
-    target = b"This program cannot be run in DOS mode"
-    sample = data[:65536]
-    for key in range(1, 256):
-        xored = bytes(b ^ key for b in target)
-        pos = sample.find(xored)
-        if pos >= 0:
-            return {"key": hex(key), "offset": pos}
-    return None
-
-
-def map_mitre_attack(findings, data):
-    """Map observed indicators and findings to MITRE ATT&CK technique IDs."""
-    techniques = []
-    titles = " ".join(f.get("title", "") for f in findings).lower()
-    if any(k in data for k in (b"CreateRemoteThread", b"VirtualAllocEx", b"WriteProcessMemory")):
-        techniques.append({"id": "T1055", "name": "Process Injection"})
-    if b"powershell" in data.lower() or b"-encodedcommand" in data.lower():
-        techniques.append({"id": "T1059.001", "name": "PowerShell"})
-    if "vba macro" in titles:
-        techniques.append({"id": "T1059.005", "name": "Visual Basic"})
-    if "remote template" in titles or "external links" in titles:
-        techniques.append({"id": "T1221", "name": "Template Injection"})
-    if "double extension" in titles or "direction override" in titles:
-        techniques.append({"id": "T1036.007", "name": "Masquerading: Double File Extension"})
-    if "path traversal" in titles:
-        techniques.append({"id": "T1083", "name": "File and Directory Discovery / Traversal"})
-    return techniques
-
-
-def detect_parasitic_attachments(data, ftype, carvable=None):
-    """Detect parasitic/polyglot payloads appended after EOF or embedded inside host files."""
-    if carvable is None:
-        carvable = find_carvable_segments(data, ftype)
-    attachments = []
-    for seg in carvable:
-        attachments.append({
-            "kind": "appended" if seg["id"].startswith("appended_") else "embedded",
-            "offset": seg["offset"],
-            "size": seg["size"],
-            "payload_type": seg["type"],
-            "sha256": seg["sha256"],
-            "filename": seg["filename"],
-            "reason": seg["reason"],
-        })
-    return attachments
-
-
-def check_hash_blocklist(sha256, blocklist_path=None):
-    """Check a SHA-256 hash against an optional local blocklist_sha256.txt file."""
-    path = Path(blocklist_path) if blocklist_path else Path(__file__).resolve().parent.parent.parent / "rules" / "blocklist_sha256.txt"
-    if not path.is_file() or not sha256:
-        return False
-
-
-def scan_secrets(data):
-    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
-    patterns = (
-        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
-        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
-        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
-    )
-    hits = []
-    sample = data[:524288]
-    for label, rx in patterns:
-        m = rx.search(sample)
-        if m:
-            val = m.group(0).decode("ascii", "replace")
-            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
-    return hits
-
-
-def favicon_hash(data):
-    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
-    import base64
-    b64 = base64.encodebytes(data)
-    length = len(b64)
-    h = 0
-    c1, c2 = 0xCC9E2D51, 0x1B873593
-    for i in range(0, length - (length % 4), 4):
-        k = int.from_bytes(b64[i:i + 4], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
-        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
-    tail = length % 4
-    if tail:
-        k = int.from_bytes(b64[length - tail:], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-    h ^= length
-    h ^= h >> 16
-    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
-    h ^= h >> 13
-    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
-    h ^= h >> 16
-    return h - 0x100000000 if h >= 0x80000000 else h
-    target = sha256.lower()
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        h = line.strip().split()[0].lower() if line.strip() else ""
-        if h == target:
-            return True
-    return False
-
-
-def scan_secrets(data):
-    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
-    patterns = (
-        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
-        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
-        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
-    )
-    hits = []
-    sample = data[:524288]
-    for label, rx in patterns:
-        m = rx.search(sample)
-        if m:
-            val = m.group(0).decode("ascii", "replace")
-            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
-    return hits
-
-
-def favicon_hash(data):
-    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
-    import base64
-    b64 = base64.encodebytes(data)
-    length = len(b64)
-    h = 0
-    c1, c2 = 0xCC9E2D51, 0x1B873593
-    for i in range(0, length - (length % 4), 4):
-        k = int.from_bytes(b64[i:i + 4], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
-        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
-    tail = length % 4
-    if tail:
-        k = int.from_bytes(b64[length - tail:], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-    h ^= length
-    h ^= h >> 16
-    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
-    h ^= h >> 13
-    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
-    h ^= h >> 16
-    return h - 0x100000000 if h >= 0x80000000 else h
-
-    # Standalone long Base64 strings
-    for m in re.finditer(rb"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])", data):
-        if len(decoded) >= limit:
+    ps_pattern = rb"(?i)(?:-enc|-encodedcommand)\s+([A-Za-z0-9+/]{12,2048}={0,2})"
+    for index, match in enumerate(re.finditer(ps_pattern, sample)):
+        if index >= max_matches_per_kind or len(decoded) >= limit:
             break
         try:
-            raw = base64.b64decode(m.group(0), validate=True)
-            if len(raw) >= 12 and sum(32 <= b < 127 or b in (9, 10, 13) for b in raw) / len(raw) > 0.95:
-                txt = raw.decode("ascii", "replace")
-                decoded.append({"kind": "Base64", "offset": m.start(), "preview": txt[:512]})
-        except Exception:
-            pass
+            raw = base64.b64decode(match.group(1), validate=True)
+            if len(raw) <= max_encoded_chars and len(raw) % 2 == 0:
+                add_text("PowerShell EncodedCommand", match.start(1), raw, "utf-16-le")
+        except (binascii.Error, ValueError):
+            continue
 
-    # \xNN hex-escaped sequences
-    for m in re.finditer(rb"(?:\\x[0-9a-fA-F]{2}){8,}", data):
-        if len(decoded) >= limit:
+    base64_pattern = rb"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,8192}={0,2}(?![A-Za-z0-9+/=])"
+    for index, match in enumerate(re.finditer(base64_pattern, sample)):
+        if index >= max_matches_per_kind or len(decoded) >= limit:
             break
         try:
-            raw = bytes.fromhex(m.group(0).replace(b"\\x", b"").decode("ascii"))
-            txt = raw.decode("utf-8", "replace")
-            decoded.append({"kind": "Hex-escaped", "offset": m.start(), "preview": txt[:512]})
-        except Exception:
-            pass
+            raw = base64.b64decode(match.group(0), validate=True)
+            if len(raw) >= 12:
+                add_text("Base64", match.start(), raw, "ascii")
+        except (binascii.Error, ValueError):
+            continue
+
+    hex_pattern = rb"(?:\\x[0-9a-fA-F]{2}){8,512}"
+    for index, match in enumerate(re.finditer(hex_pattern, sample)):
+        if index >= max_matches_per_kind or len(decoded) >= limit:
+            break
+        try:
+            raw = bytes.fromhex(match.group(0).replace(b"\\x", b"").decode("ascii"))
+            add_text("Hex-escaped", match.start(), raw, "utf-8")
+        except (UnicodeDecodeError, ValueError):
+            continue
     return decoded
 
 
@@ -766,6 +1039,7 @@ def detect_parasitic_attachments(data, ftype, carvable=None):
             "sha256": seg["sha256"],
             "filename": seg["filename"],
             "reason": seg["reason"],
+            "confidence": seg.get("confidence", "signature only"),
         })
     return attachments
 
@@ -776,106 +1050,14 @@ def check_hash_blocklist(sha256, blocklist_path=None):
     if not path.is_file() or not sha256:
         return False
 
+    target = str(sha256).lower()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
 
-def scan_secrets(data):
-    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
-    patterns = (
-        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
-        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
-        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
-    )
-    hits = []
-    sample = data[:524288]
-    for label, rx in patterns:
-        m = rx.search(sample)
-        if m:
-            val = m.group(0).decode("ascii", "replace")
-            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
-    return hits
-
-
-def favicon_hash(data):
-    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
-    import base64
-    b64 = base64.encodebytes(data)
-    length = len(b64)
-    h = 0
-    c1, c2 = 0xCC9E2D51, 0x1B873593
-    for i in range(0, length - (length % 4), 4):
-        k = int.from_bytes(b64[i:i + 4], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
-        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
-    tail = length % 4
-    if tail:
-        k = int.from_bytes(b64[length - tail:], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-    h ^= length
-    h ^= h >> 16
-    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
-    h ^= h >> 13
-    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
-    h ^= h >> 16
-    return h - 0x100000000 if h >= 0x80000000 else h
-    target = sha256.lower()
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        h = line.strip().split()[0].lower() if line.strip() else ""
-        if h == target:
+    for line in lines:
+        value = line.strip().split()[0].lower() if line.strip() else ""
+        if value and value == target:
             return True
     return False
-
-
-def scan_secrets(data):
-    """Scan text/config data for common leaked secrets (AWS keys, GitHub tokens, JWTs, private keys)."""
-    patterns = (
-        ("AWS Access Key", rb"\bAKIA[0-9A-Z]{16}\b"),
-        ("GitHub Token", rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-        ("Private Key", rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
-        ("JWT Token", rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
-    )
-    hits = []
-    sample = data[:524288]
-    for label, rx in patterns:
-        m = rx.search(sample)
-        if m:
-            val = m.group(0).decode("ascii", "replace")
-            hits.append({"type": label, "offset": m.start(), "preview": val[:12] + "..."})
-    return hits
-
-
-def favicon_hash(data):
-    """Compute Shodan-compatible MurmurHash3 (32-bit signed) of base64-encoded ICO data."""
-    import base64
-    b64 = base64.encodebytes(data)
-    length = len(b64)
-    h = 0
-    c1, c2 = 0xCC9E2D51, 0x1B873593
-    for i in range(0, length - (length % 4), 4):
-        k = int.from_bytes(b64[i:i + 4], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
-        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
-    tail = length % 4
-    if tail:
-        k = int.from_bytes(b64[length - tail:], "little")
-        k = (k * c1) & 0xFFFFFFFF
-        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
-        k = (k * c2) & 0xFFFFFFFF
-        h ^= k
-    h ^= length
-    h ^= h >> 16
-    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
-    h ^= h >> 13
-    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
-    h ^= h >> 16
-    return h - 0x100000000 if h >= 0x80000000 else h

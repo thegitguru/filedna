@@ -65,6 +65,8 @@ class handler(BaseHTTPRequestHandler):
                         continue
                     items.append({"name": p.name, "content": p.read_text(encoding="utf-8", errors="replace")})
             return self.reply(json.dumps({"rules": items}).encode())
+        if path in ("/", "/index.html", "/api/index.py"):
+            return self.reply(PAGE, mime="text/html")
         if path.startswith("/api/"):
             return self.reply(json.dumps({"error": "Not found"}).encode(), 404)
         self.reply(PAGE, mime="text/html")

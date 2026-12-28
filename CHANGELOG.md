@@ -3,6 +3,29 @@
 All notable changes to FileDNA are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-28 — Reliability, Accuracy & Distribution Update
+
+### Added
+- Dedicated `src/filedna/cli.py` entry point (`filedna = "filedna.cli:main"`) with backward-compatible `python filedna.py` wrapper and `--host`, `--port`, `--no-browser` dashboard flags.
+- `GET /health` endpoint and Docker `HEALTHCHECK` configured for port `8000` with `FILEDNA_HOST=0.0.0.0`, `FILEDNA_PORT=8000`, `FILEDNA_NO_BROWSER=1`.
+- Package data declarations in `pyproject.toml` (`dashboard.html`, `manifest.json`, `sw.js`, `web/**/*`).
+- Dedicated `Coverage` object (`status`, `unavailable`, `skipped_rules_count`), `filedna_version`, and UTC `generated_utc` timestamp in inspection reports and HTML exports.
+- Light-mode-only scientific design system (`#FFFFFF`, `#F8FAFC`, `#0F172A`, `#2563EB`, `#E2E8F0`) with `color-scheme: light` and `prefers-reduced-motion` support.
+- Automated v1.0.1 quality tests in `tests/test_v101_quality.py`, CLI tests in `tests/test_cli.py`, and mocked AV/Vercel API handler tests in `tests/test_av_and_api_handler.py` (**37/37 tests passing**, 47% total line coverage measured with `coverage 7.18.1`: `av_scanner.py` 73%, `api/index.py` 68%, `cli.py` 59%, `checks.py` 54%, `http_common.py` 45%, `server.py` 42%, `legacy.py` 38%, `photo.py` 38%).
+- Docker build, startup, and `/health` verification job in `.github/workflows/ci.yml`.
+- Built and verified `filedna-1.0.1-py3-none-any.whl` and `filedna-1.0.1.tar.gz` via `python -m build`.
+- Updated `pyproject.toml` to SPDX `license = "MIT"` and `license-files = ["LICENSE"]` (removing deprecated license table/classifier warnings).
+
+### Changed
+- Prevented unavailable optional analyzers and skipped YARA rules from inflating file risk scores; displayed them separately in `#coverageBox` and CLI output.
+- Updated `manifest.json` and `sw.js` (`filedna-v6`) for permanent light-mode-only PWA appearance.
+- Synchronized single authoritative `__version__ = "1.0.1"` across package, CLI, API, dashboard, HTML reports, and `CITATION.cff`.
+
+### Fixed
+- Installed Python CLI entry point (`filedna = "filedna:main"` previously failed because `src/filedna/__init__.py` had no `main`).
+- Docker container dashboard binding (previously bound to `127.0.0.1:0` and attempted to open a browser).
+- Remaining dark-mode colors in histogram canvas, ICC strip cards, and checksum status labels.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

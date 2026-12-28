@@ -1063,6 +1063,7 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             "YARA rule match",
             f"Matched custom YARA rule(s): {rule_names}.",
         ))
+    coverage_unavailable = []
     if yara_diagnostics:
         by_source = {}
         for item in yara_diagnostics:
@@ -1075,12 +1076,16 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             for src, rules in by_source.items()
         ]
         total_skipped = len(yara_diagnostics)
-        findings.append(make_finding(
-            "low",
-            "YARA scan limited in this environment",
-            f"Full YARA engine (yara-python) is not installed, so {total_skipped} rule(s) using advanced YARA syntax were skipped: {'; '.join(skipped_parts)}. Run FileDNA locally with yara-python for full rule evaluation.",
-        ))
+        coverage_unavailable.append(
+            f"Full YARA engine (yara-python) is not installed, so {total_skipped} rule(s) using advanced YARA syntax were skipped: {'; '.join(skipped_parts)}. Run FileDNA locally with yara-python for full rule evaluation."
+        )
 
+    try:
+        from .. import __version__ as _filedna_version
+    except ImportError:
+        _filedna_version = "1.0.1"
+
+    from datetime import datetime, timezone
     counts = Counter(data)
     r = {
         "Overview": dict(
@@ -1091,7 +1096,14 @@ def inspect(data, name, rules_dir=None, rules_text=None, isolate=False, av_scan=
             distinct_bytes=len(counts),
             first_bytes=data[:32].hex(" "),
             last_bytes=data[-32:].hex(" "),
+            filedna_version=_filedna_version,
+            generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         ),
+        "Coverage": {
+            "status": "Partial" if coverage_unavailable else "Complete",
+            "unavailable": coverage_unavailable,
+            "skipped_rules_count": len(yara_diagnostics),
+        },
         "Observations": findings,
         "Summary": build_summary(findings),
         "Hashes": {**hashes(data, ("sha256", "sha512", "sha1", "md5", "blake2b")), "fuzzy": fuzzy_hash(data)},
@@ -1432,7 +1444,17 @@ def export_html_report(report):
     try:
         from .. import __version__ as filedna_version
     except ImportError:
-        filedna_version = "1.0.0"
+        filedna_version = "1.0.1"
+
+    cov = report.get("Coverage", {})
+    cov_status = esc(str(cov.get("status", "Complete")))
+    cov_notes = cov.get("unavailable", [])
+    cov_html = (
+        f"<h2>Analysis Coverage: {cov_status}</h2>"
+        + ("<ul>" + "".join(f"<li>{esc(str(n))}</li>" for n in cov_notes) + "</ul>" if cov_notes else "<p>All configured analyzers completed.</p>")
+    )
+    gen_utc = esc(str(ov.get("generated_utc", "")))
+    ver_str = esc(str(ov.get("filedna_version", filedna_version)))
 
     confidence_html = (
         "<h2>Analysis Confidence System</h2>"
@@ -1450,16 +1472,18 @@ def export_html_report(report):
 <html lang="en"><head><meta charset="utf-8">
 <title>FileDNA Report - {esc(str(ov.get('filename', 'file')))}</title>
 <style>
-body{{font-family:system-ui,-apple-system,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#111;line-height:1.5}}
-h1,h2{{margin:16px 0 8px}}
+body{{font-family:Inter,system-ui,-apple-system,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;background:#fff;color:#0f172a;line-height:1.5;color-scheme:light}}
+h1,h2{{margin:16px 0 8px;color:#0f172a}}
 table{{width:100%;border-collapse:collapse;margin:12px 0}}
-th,td{{border:1px solid #ddd;padding:8px;text-align:left;font-size:14px}}
-th{{background:#f5f5f5}}
-.sev{{padding:2px 8px;border-radius:4px;font-weight:700;font-size:12px;color:#fff}}
-.high{{background:#b91c1c}}.medium{{background:#d97706}}.low{{background:#2563eb}}
+th,td{{border:1px solid #e2e8f0;padding:8px;text-align:left;font-size:13.5px}}
+th{{background:#f8fafc;color:#0f172a}}
+.sev{{padding:2px 8px;border-radius:4px;font-weight:700;font-size:11px;color:#fff}}
+.high{{background:#b91c1c}}.medium{{background:#b45309}}.low{{background:#0369a1}}
+code{{word-break:break-all;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:12px}}
 @media print{{body{{margin:0}}}}
 </style></head><body>
-<h1>FileDNA Inspection Report <small style="font-size:13px;font-weight:500;color:#555">v{esc(filedna_version)}</small></h1>
+<h1>FileDNA Inspection Report <small style="font-size:13px;font-weight:500;color:#475569">v{ver_str}</small></h1>
+{f'<p style="color:#475569;font-size:12.5px"><strong>Generated (UTC):</strong> {gen_utc}</p>' if gen_utc else ''}
 {case_html}
 <p><strong>File:</strong> {esc(str(ov.get('filename', '')))} &bull;
 <strong>Detected file format:</strong> {esc(str(ov.get('detected', '')))} &bull;
@@ -1467,6 +1491,7 @@ th{{background:#f5f5f5}}
 <strong>Statistical entropy:</strong> {ov.get('entropy', 0)}</p>
 <h2>Summary (Heuristic Risk Assessment: {esc(str(summary.get('overall_risk', 'none')).upper())})</h2>
 <p>High: {counts.get('high', 0)} &bull; Medium: {counts.get('medium', 0)} &bull; Low: {counts.get('low', 0)}</p>
+{cov_html}
 <table><thead><tr><th>Severity</th><th>Finding</th><th>Explanation</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="3">No findings reported.</td></tr>'}</tbody></table>
 {meta_html}

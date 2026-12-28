@@ -1,11 +1,11 @@
-from email.parser import BytesParser
-from email.policy import default as email_policy
 import http.client
 import ipaddress
 import os
 import re
 import socket
 import ssl
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -130,7 +130,7 @@ def _resolve_public_address(host, port):
         parsed.append(ip)
     if not parsed:
         raise ValueError("The requested host could not be resolved.")
-    return sorted(parsed, key=lambda ip: (ip.version, int(ip)))[0].compressed
+    return min(parsed, key=lambda ip: (ip.version, int(ip))).compressed
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):

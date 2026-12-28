@@ -11,9 +11,16 @@ PKG = ROOT / "src" / "filedna"
 if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
-from src.filedna import __version__  # noqa: E402
-from src.filedna.decoders import compare_files, export_html_report, inspect  # noqa: E402
-from src.filedna.core.http_common import VERCEL_MAX_UPLOAD, fetch_https, parse_multipart_compare, safe_name, validate_content_length, validate_extraction  # noqa: E402
+from src.filedna import __version__
+from src.filedna.core.http_common import (
+    VERCEL_MAX_UPLOAD,
+    fetch_https,
+    parse_multipart_compare,
+    safe_name,
+    validate_content_length,
+    validate_extraction,
+)
+from src.filedna.decoders import compare_files, export_html_report, inspect
 
 TOKEN = "vercel-filedna"
 PAGE = (
@@ -49,7 +56,7 @@ class handler(BaseHTTPRequestHandler):
     def _route_path(self):
         parts = urlsplit(self.path)
         qs = parse_qs(parts.query)
-        if "__path" in qs and qs["__path"]:
+        if qs.get("__path"):
             return qs["__path"][0]
         return parts.path
 

@@ -25,7 +25,11 @@ Try the hosted cloud workbench at **[https://filedna.vercel.app](https://filedna
 
 ## 3. Screenshots
 
-*Screenshots coming soon.* Launch locally with `python filedna.py` or open the [live demo](https://filedna.vercel.app) to preview the dark-mode forensic workbench, batch triage table, before-and-after image comparison slider, and structured HTML/PDF reports.
+![FileDNA Light-Mode Homepage](docs/screenshots/home-light-1280.png)
+
+![FileDNA Light-Mode Analysis Report](docs/screenshots/report-light-1280.png)
+
+![FileDNA Mobile Layout](docs/screenshots/home-mobile-390.png)
 
 ## 4. Quick Installation
 
@@ -48,6 +52,13 @@ Launch the local web dashboard:
 ```bash
 python filedna.py
 ```
+
+### Build & Run with Docker
+```bash
+docker build -t filedna:1.0.1 .
+docker run --rm -p 8000:8000 filedna:1.0.1
+```
+Open `http://127.0.0.1:8000/`. Container health endpoint: `GET /health`.
 
 ### Build a Windows Desktop Executable
 ```bash
@@ -166,7 +177,7 @@ Project layout (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/API.m
 ## 13. Running Tests
 
 ```bash
-# Python unit & integration tests (18 tests)
+# Python unit & integration tests (37 tests)
 python -m unittest discover -s tests -v
 
 # Syntax checks

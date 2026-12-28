@@ -3,8 +3,8 @@ import json
 import os
 import re
 import secrets
-import threading
 import tempfile
+import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,7 +13,6 @@ from urllib.parse import unquote, urlsplit
 try:
     from .. import __version__
     from ..analyzers.checks import _parse_yara_rules_text
-    from ..decoders import compare_files, export_html_report, inspect
     from ..core.http_common import (
         MAX_SCAN_DEPTH,
         MAX_SCAN_FILE_SIZE,
@@ -27,10 +26,10 @@ try:
         validate_content_length,
         validate_extraction,
     )
+    from ..decoders import compare_files, export_html_report, inspect
 except ImportError:
     from src.filedna import __version__
     from src.filedna.analyzers.checks import _parse_yara_rules_text
-    from src.filedna.decoders import compare_files, export_html_report, inspect
     from src.filedna.core.http_common import (
         MAX_SCAN_DEPTH,
         MAX_SCAN_FILE_SIZE,
@@ -44,6 +43,7 @@ except ImportError:
         validate_content_length,
         validate_extraction,
     )
+    from src.filedna.decoders import compare_files, export_html_report, inspect
 
 MAX = MAX_UPLOAD
 
@@ -94,7 +94,9 @@ def save_yara_rule(rules_dir, name, content):
     return filename
 
 
-def server():
+def server(host=None, port=None):
+    bind_host = host if host is not None else os.environ.get("FILEDNA_HOST", "127.0.0.1")
+    bind_port = port if port is not None else int(os.environ.get("FILEDNA_PORT", "0"))
     token = secrets.token_hex(32)
     page = (
         (Path(__file__).resolve().parent.parent / "dashboard.html")
@@ -132,9 +134,11 @@ def server():
             self.wfile.write(body)
 
         def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == "/health":
+                return self.reply(json.dumps({"status": "ok", "version": __version__}).encode())
             if self.headers.get("Host") != self.server.host:
                 return self.send_error(404)
-            path = urlsplit(self.path).path
             if path == "/manifest.json":
                 return self.reply((Path(__file__).resolve().parent.parent / "manifest.json").read_bytes(), mime="application/json")
             if path == "/sw.js":
@@ -299,11 +303,12 @@ def server():
                     result = inspect(raw, unquote(self.headers.get("X-Name", "file"))[:512], isolate=True)
                     body = json.dumps(result).encode()
             except Exception as exc:
-                return self.reply(json.dumps(dict(error=str(exc))).encode(), 400)
+                return self.reply(json.dumps({"error": str(exc)}).encode(), 400)
             self.reply(body)
 
-    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    http.host = "127.0.0.1:" + str(http.server_port)
+    http = ThreadingHTTPServer((bind_host, bind_port), Handler)
+    display_host = "127.0.0.1" if bind_host in ("0.0.0.0", "::") else bind_host
+    http.host = f"{display_host}:{http.server_port}"
     return http
 
 
@@ -311,11 +316,13 @@ def re_safe_name(name):
     return safe_name(name)
 
 
-def launch():
-    with server() as http:
+def launch(host=None, port=None, no_browser=False):
+    skip_browser = no_browser or os.environ.get("FILEDNA_NO_BROWSER", "").lower() in ("1", "true", "yes")
+    with server(host=host, port=port) as http:
         url = "http://" + http.host + "/"
-        print("FileDNA running at", url, "- Ctrl+C to stop", flush=True)
-        webbrowser.open(url)
+        print("FileDNA v" + __version__ + " running at", url, "- Ctrl+C to stop", flush=True)
+        if not skip_browser:
+            webbrowser.open(url)
         try:
             http.serve_forever()
         except KeyboardInterrupt:

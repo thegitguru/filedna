@@ -7,10 +7,10 @@ name = "filedna"
 dynamic = ["version"]
 description = "Open-source digital forensic workbench for inspecting, understanding, and verifying digital files."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -50,10 +50,18 @@ all = [
 ]
 
 [project.scripts]
-filedna = "filedna:main"
+filedna = "filedna.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+filedna = [
+    "dashboard.html",
+    "manifest.json",
+    "sw.js",
+    "web/**/*",
+]
 
 [tool.setuptools.dynamic]
 version = { attr = "filedna.__version__" }

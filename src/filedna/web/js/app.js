@@ -9,6 +9,7 @@ import { runSearchWorker } from './search.js'
 import { buildBatchCsv, exportBatchJson, triggerPrintPdf } from './reports.js'
 import { clearAllCases, exportAllCases, loadCaseRecord, saveCaseRecord } from './cases.js'
 import { i18n } from './localization.js'
+try{localStorage.removeItem('filedna_theme')}catch(_){}
 window.$ = $
 let source,data,busy=false,position=0
 const zone=$('zone')
@@ -29,7 +30,7 @@ let res=await fetch('/api',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA_
 let r=await res.json();if(!res.ok)throw Error(r.error)
 if(info)r['Service information']=info;else r.Overview.browser_modified_utc=new Date(f.lastModified).toISOString()
 r.Overview.browser_mime=f.type||'Unknown'
-source=f;data=r;render();renderPhase3();$('status').textContent='';$('home').hidden=true;$('report').hidden=false;window.scrollTo(0,0)
+source=f;data=r;render();renderPhase3();$('status').textContent='';$('home').hidden=true;$('report').hidden=false;$('mobileNav')?.classList.add('show');window.scrollTo(0,0)
 }catch(e){$('status').textContent='Analysis failed. '+e.message}
 finally{busy=false;$('pick').disabled=false;$('pick').textContent='Choose file'}}
 function render(){ setup()
@@ -51,6 +52,17 @@ for(let [lbl,val] of [['Type',o.detected],['Size',o.bytes.toLocaleString()+' B']
 let sp=document.createElement('span');let st=document.createElement('strong');st.textContent=lbl+': ';sp.append(st,document.createTextNode(String(val)));row.append(sp)
 }
 ex.append(row)
+}
+let covBox=$('coverageBox')
+if(covBox){
+let cov=data.Coverage||{status:'Complete',unavailable:[]}
+if((cov.unavailable||[]).length){
+covBox.hidden=false;covBox.replaceChildren()
+el(covBox,'strong','Analysis Coverage: '+cov.status+' (Unavailable analyzers did not affect file risk)')
+let ul=document.createElement('ul');ul.style.cssText='margin:6px 0 0;padding-left:18px'
+for(let note of cov.unavailable)el(ul,'li',note)
+covBox.append(ul)
+}else{covBox.hidden=true;covBox.replaceChildren()}
 }
 let hdr=document.createElement('div');hdr.style.cssText='font-weight:700;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'
 hdr.textContent='Summary: '+String(sum.overall_risk||'none').toUpperCase()+' risk (High: '+(sum.counts?.high||0)+', Medium: '+(sum.counts?.medium||0)+', Low: '+(sum.counts?.low||0)+')'
@@ -219,7 +231,7 @@ let {imgData,w,h}=await getLocalImageData()
 let src=imgData.data,c=document.createElement('canvas'),ctx=c.getContext('2d')
 if(mode==='histogram'){
 c.width=512;c.height=220
-ctx.fillStyle='#0b0f17';ctx.fillRect(0,0,512,220)
+ctx.fillStyle='#F8FAFC';ctx.fillRect(0,0,512,220)
 let r=new Uint32Array(256),g=new Uint32Array(256),b=new Uint32Array(256)
 for(let i=0;i<src.length;i+=4){r[src[i]]++;g[src[i+1]]++;b[src[i+2]]++}
 let mx=1;for(let i=0;i<256;i++){if(r[i]>mx)mx=r[i];if(g[i]>mx)mx=g[i];if(b[i]>mx)mx=b[i]}
@@ -292,7 +304,7 @@ return
 if(q.mode==='managed'||q.mode==='icc-diff'){
 let strip=document.createElement('div');strip.style.cssText='display:flex;gap:10px;flex-wrap:wrap;width:100%'
 for(let [lbl,md] of [['No profile (raw)','raw'],['ICC to sRGB','managed'],['ICC difference','icc-diff']]){
-let card=document.createElement('div');card.style.cssText='background:#0b0f17;border:1px solid #334155;border-radius:5px;padding:6px;text-align:center;font-size:11px;color:#94a3b8'
+let card=document.createElement('div');card.style.cssText='background:#FFFFFF;border:1px solid #E2E8F0;border-radius:6px;padding:6px;text-align:center;font-size:11px;color:#475569'
 let im=document.createElement('img');im.style.cssText='height:90px;width:auto;display:block;margin:0 auto 4px;image-rendering:pixelated'
 fetch('/api',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'X-Photo':JSON.stringify({mode:md})},body:source}).then(r=>r.blob()).then(b=>{im.src=URL.createObjectURL(b)})
 card.append(im,document.createTextNode(lbl));strip.append(card)
@@ -577,11 +589,11 @@ let q=String(raw||'').trim().toLowerCase(),out=$('verifyOut')
 if(!out)return
 if(!q||!data||!data.Hashes){out.textContent='';return}
 let match=Object.entries(data.Hashes).find(([,v])=>String(v).toLowerCase()===q)
-if(match){out.textContent=`MATCH (${match[0].toUpperCase()})`;out.style.color='#34d399'}
+if(match){out.textContent=`MATCH (${match[0].toUpperCase()})`;out.style.color='#15803D'}
 else if(/^[0-9a-f]{32}$/.test(q)||/^[0-9a-f]{40}$/.test(q)||/^[0-9a-f]{64}$/.test(q)){
 let algo=q.length===64?'SHA-256':q.length===40?'SHA-1':'MD5'
-out.textContent=`NO MATCH (${algo})`;out.style.color='#f87171'
-}else{out.textContent='Enter a valid MD5, SHA-1, or SHA-256 hex digest';out.style.color='#f59e0b'}
+out.textContent=`NO MATCH (${algo})`;out.style.color='#B91C1C'
+}else{out.textContent='Enter a valid MD5, SHA-1, or SHA-256 hex digest';out.style.color='#B45309'}
 }
 $('verifyHash').oninput=e=>checkHashValue(e.target.value)
 async function parseManifestFile(f){
@@ -596,7 +608,7 @@ if(m){if(targetName&&m[2].toLowerCase().endsWith(targetName)){chosen=m[1];break}
 else if(/^[0-9a-fA-F]{32,64}$/.test(line)&&!chosen){chosen=line}
 }
 if(chosen){$('verifyHash').value=chosen;checkHashValue(chosen)}
-else if($('verifyOut')){$('verifyOut').textContent='No checksum found in manifest';$('verifyOut').style.color='#f59e0b'}
+else if($('verifyOut')){$('verifyOut').textContent='No checksum found in manifest';$('verifyOut').style.color='#B45309'}
 }
 if($('verifyManifestBtn'))$('verifyManifestBtn').onclick=()=>$('verifyManifest')?.click()
 if($('verifyManifest'))$('verifyManifest').onchange=e=>parseManifestFile(e.target.files[0])

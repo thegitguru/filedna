@@ -31,10 +31,19 @@
 ## Quick Start
 
 ### 1. Clone & Install
+**Supported Python versions:** `3.10`, `3.11`, `3.12`, `3.13`
+
 ```bash
 git clone https://github.com/thegitguru/filedna.git
 cd filedna
-pip install -r requirements.txt
+
+# Reproducible pinned install (tested lockfile)
+pip install -r requirements-lock.txt
+
+# Or modular install via pyproject.toml
+pip install -e .                  # Core only (Pillow, pypdf)
+pip install -e ".[forensics]"     # Core + extended forensic analyzers
+pip install -e ".[forensics,dev]" # + desktop packaging tools
 ```
 
 ### 2. Launch Web Dashboard

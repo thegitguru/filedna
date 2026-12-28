@@ -20,9 +20,15 @@ _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _TLS_CONTEXT = ssl.create_default_context()
 
 
-def capabilities(local_mode=True):
+def capabilities(local_mode=True, version=None):
+    if version is None:
+        try:
+            from .. import __version__ as version
+        except ImportError:
+            version = "0.0.0"
     max_bytes = MAX_UPLOAD if local_mode else VERCEL_MAX_UPLOAD
     return {
+        "version": version,
         "mode": "local" if local_mode else "cloud",
         "max_upload_bytes": max_bytes,
         "max_upload_label": f"{max_bytes // (1024 ** 2)} MiB",

@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 try:
+    from .. import __version__
     from ..analyzers.checks import _parse_yara_rules_text
     from ..decoders import compare_files, export_html_report, inspect
     from ..core.http_common import (
@@ -27,6 +28,7 @@ try:
         validate_extraction,
     )
 except ImportError:
+    from src.filedna import __version__
     from src.filedna.analyzers.checks import _parse_yara_rules_text
     from src.filedna.decoders import compare_files, export_html_report, inspect
     from src.filedna.core.http_common import (
@@ -98,6 +100,7 @@ def server():
         (Path(__file__).resolve().parent.parent / "dashboard.html")
         .read_text(encoding="utf8")
         .replace("__TOKEN__", token)
+        .replace("__VERSION__", __version__)
         .replace("__MAX_UPLOAD__", str(MAX_UPLOAD))
         .replace("__MAX_UPLOAD_LABEL__", f"{MAX_UPLOAD // (1024 ** 2)} MiB")
         .replace("__LOCAL_MODE__", "true")

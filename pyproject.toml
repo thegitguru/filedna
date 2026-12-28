@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "filedna"
+dynamic = ["version"]
+description = "Open-source digital forensic workbench for inspecting, understanding, and verifying digital files."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+
+# Core runtime dependencies
+dependencies = [
+    "Pillow>=10,<11",
+    "pypdf>=5,<7",
+]
+
+[project.optional-dependencies]
+# Extended static forensic analyzers (optional; FileDNA degrades gracefully without them)
+forensics = [
+    "pefile>=2023.2.7",
+    "oletools>=0.60",
+    "yara-python>=4.3",
+    "c2pa-python>=0.5",
+    "dpkt>=1.9",
+    "pyelftools>=0.30",
+    "capstone>=5.0",
+]
+# Optional barcode/QR decoding (requires native libzbar on some platforms)
+barcode = [
+    "pyzbar>=0.1.9",
+]
+# Development and desktop packaging tools
+dev = [
+    "pyinstaller>=6.0",
+]
+all = [
+    "filedna[forensics,barcode,dev]",
+]
+
+[project.scripts]
+filedna = "filedna:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "filedna.__version__" }

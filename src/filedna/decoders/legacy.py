@@ -1423,6 +1423,23 @@ def export_html_report(report):
     meta_sum = report.get("Metadata summary", [])
     meta_html = ("<h2>Metadata Summary</h2><ul>" + "".join(f"<li>{esc(str(c))}</li>" for c in meta_sum) + "</ul>") if meta_sum else ""
 
+    try:
+        from .. import __version__ as filedna_version
+    except ImportError:
+        filedna_version = "1.0.0"
+
+    confidence_html = (
+        "<h2>Analysis Confidence System</h2>"
+        "<p>Heuristic findings are pattern-based indicators for review, not definitive proof.</p>"
+        "<ul>"
+        "<li><strong>Verified</strong> — Directly calculated or successfully validated.</li>"
+        "<li><strong>Observed</strong> — Information extracted from file contents.</li>"
+        "<li><strong>Heuristic</strong> — Pattern-based interpretation.</li>"
+        "<li><strong>Inconclusive</strong> — Insufficient evidence.</li>"
+        "<li><strong>Unavailable</strong> — Required capability or dependency missing.</li>"
+        "</ul>"
+    )
+
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>FileDNA Report - {esc(str(ov.get('filename', 'file')))}</title>
@@ -1436,17 +1453,18 @@ th{{background:#f5f5f5}}
 .high{{background:#b91c1c}}.medium{{background:#d97706}}.low{{background:#2563eb}}
 @media print{{body{{margin:0}}}}
 </style></head><body>
-<h1>FileDNA Inspection Report</h1>
+<h1>FileDNA Inspection Report <small style="font-size:13px;font-weight:500;color:#555">v{esc(filedna_version)}</small></h1>
 {case_html}
 <p><strong>File:</strong> {esc(str(ov.get('filename', '')))} &bull;
-<strong>Type:</strong> {esc(str(ov.get('detected', '')))} &bull;
+<strong>Detected file format:</strong> {esc(str(ov.get('detected', '')))} &bull;
 <strong>Size:</strong> {ov.get('bytes', 0):,} bytes &bull;
-<strong>Entropy:</strong> {ov.get('entropy', 0)}</p>
-<h2>Summary (Overall Risk: {esc(str(summary.get('overall_risk', 'none')).upper())})</h2>
+<strong>Statistical entropy:</strong> {ov.get('entropy', 0)}</p>
+<h2>Summary (Heuristic Risk Assessment: {esc(str(summary.get('overall_risk', 'none')).upper())})</h2>
 <p>High: {counts.get('high', 0)} &bull; Medium: {counts.get('medium', 0)} &bull; Low: {counts.get('low', 0)}</p>
 <table><thead><tr><th>Severity</th><th>Finding</th><th>Explanation</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="3">No findings reported.</td></tr>'}</tbody></table>
 {meta_html}
-<h2>Hashes</h2>
+<h2>Calculated File Digests (Verified)</h2>
 <table><tbody>{hash_rows}</tbody></table>
+{confidence_html}
 </body></html>"""

@@ -1,0 +1,19 @@
+# Pinned runtime & forensic dependencies tested on Python 3.13
+# Regenerate after upgrading and running tests: python -m unittest discover -s tests -v
+
+# Core runtime
+pillow==10.4.0
+pypdf==6.6.0
+
+# Optional extended forensic packages
+c2pa-python==0.39.2
+capstone==5.0.9
+dpkt==1.9.8
+oletools==0.60.2
+pefile==2024.8.26
+pyelftools==0.33
+yara-python==4.5.4
+
+# Optional desktop packaging (dev)
+# pyinstaller==6.19.0
+# Note: pyzbar is optional (native libzbar required) and not pinned here.

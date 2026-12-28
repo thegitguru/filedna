@@ -634,10 +634,82 @@ $('bars').onclick=e=>{
 let idx=[...$('bars').children].indexOf(e.target);
 if(idx>=0&&source){let off=Math.floor((idx/64)*source.size);$('offset').value=off;page(off);$('raw').scrollIntoView({behavior:'smooth'})}
 };
+// Streaming FIPS 180-4 SHA-256 hasher (constant memory, chunk-based)
+class Sha256Stream{
+constructor(){
+this.h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19])
+this.k=Sha256Stream.K||(Sha256Stream.K=new Uint32Array([
+0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]))
+this.buf=new Uint8Array(64);this.bufLen=0;this.bytes=0;this.w=new Uint32Array(64)
+}
+_compress(block,off){
+const w=this.w,k=this.k,h=this.h
+for(let i=0;i<16;i++)w[i]=(block[off+i*4]<<24)|(block[off+i*4+1]<<16)|(block[off+i*4+2]<<8)|block[off+i*4+3]
+for(let i=16;i<64;i++){
+const a=w[i-15],b=w[i-2]
+const s0=((a>>>7)|(a<<25))^((a>>>18)|(a<<14))^(a>>>3)
+const s1=((b>>>17)|(b<<15))^((b>>>19)|(b<<13))^(b>>>10)
+w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0
+}
+let [a,b,c,d,e,f,g,hh]=h
+for(let i=0;i<64;i++){
+const S1=((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7))
+const ch=(e&f)^((~e)&g)
+const t1=(hh+S1+ch+k[i]+w[i])>>>0
+const S0=((a>>>2)|(a<<30))^((a>>>13)|(a<<19))^((a>>>22)|(a<<10))
+const maj=(a&b)^(a&c)^(b&c)
+const t2=(S0+maj)>>>0
+hh=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0
+}
+h[0]=(h[0]+a)>>>0;h[1]=(h[1]+b)>>>0;h[2]=(h[2]+c)>>>0;h[3]=(h[3]+d)>>>0
+h[4]=(h[4]+e)>>>0;h[5]=(h[5]+f)>>>0;h[6]=(h[6]+g)>>>0;h[7]=(h[7]+hh)>>>0
+}
+update(chunk){
+this.bytes+=chunk.length
+let pos=0
+if(this.bufLen>0){
+const take=Math.min(64-this.bufLen,chunk.length)
+this.buf.set(chunk.subarray(0,take),this.bufLen)
+this.bufLen+=take;pos+=take
+if(this.bufLen===64){this._compress(this.buf,0);this.bufLen=0}
+}
+while(pos+64<=chunk.length){this._compress(chunk,pos);pos+=64}
+if(pos<chunk.length){this.buf.set(chunk.subarray(pos),0);this.bufLen=chunk.length-pos}
+}
+hex(){
+const bits=this.bytes*8
+this.buf[this.bufLen++]=0x80
+if(this.bufLen>56){this.buf.fill(0,this.bufLen);this._compress(this.buf,0);this.bufLen=0}
+this.buf.fill(0,this.bufLen,56)
+const hi=Math.floor(bits/0x100000000),lo=bits>>>0
+const dv=new DataView(this.buf.buffer);dv.setUint32(56,hi,false);dv.setUint32(60,lo,false)
+this._compress(this.buf,0)
+return Array.from(this.h).map(v=>v.toString(16).padStart(8,'0')).join('')
+}
+}
+async function sha256File(file,onProgress,signal){
+const CHUNK=1024*1024,hasher=new Sha256Stream()
+const total=file.size||1
+for(let pos=0;pos<file.size;pos+=CHUNK){
+if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+const end=Math.min(file.size,pos+CHUNK)
+const chunk=new Uint8Array(await file.slice(pos,end).arrayBuffer())
+hasher.update(chunk)
+if(onProgress)onProgress(Math.min(100,Math.round((end/total)*100)))
+}
+return hasher.hex()
+}
 async function sha256Hex(buf){
 return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf))).map(b=>b.toString(16).padStart(2,'0')).join('')
 }
-let batchResults=[],batchSort={key:'name',asc:true};
+let batchResults=[],batchSort={key:'name',asc:true},batchAbort=null;
 const PARTIAL_BYTES=4*1024*1024
 const RISK_ORDER={high:3,medium:2,low:1,none:0,'—':-1}
 function renderBatchTable(){
@@ -671,7 +743,7 @@ let btn=document.createElement('button');btn.textContent='Inspect';btn.onclick=(
 }
 $('batchTable').replaceChildren(tbl)
 }
-async function detectBatchDuplicates(fileList){
+async function detectBatchDuplicates(fileList,onHashProgress,signal){
 const bySize=new Map(),dupFlags=new Map()
 for(let f of fileList){let g=bySize.get(f.size)||[];g.push(f);bySize.set(f.size,g)}
 const fullHashes=new Map()
@@ -679,6 +751,7 @@ for(let [sz,grp] of bySize){
 if(grp.length<2)continue
 const byPartial=new Map()
 for(let f of grp){
+if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
 const pkey=sz<=PARTIAL_BYTES?'full':await sha256Hex(await f.slice(0,PARTIAL_BYTES).arrayBuffer())
 const pg=byPartial.get(pkey)||[];pg.push(f);byPartial.set(pkey,pg)
 }
@@ -686,7 +759,7 @@ for(let pg of byPartial.values()){
 if(pg.length<2)continue
 const seen=new Set()
 for(let f of pg){
-const fh=await sha256Hex(await f.arrayBuffer())
+const fh=await sha256File(f,pct=>onHashProgress&&onHashProgress(f.name,pct),signal)
 fullHashes.set(f,fh)
 if(seen.has(fh))dupFlags.set(f,true)
 else seen.add(fh)
@@ -695,37 +768,74 @@ else seen.add(fh)
 }
 return {fullHashes,dupFlags}
 }
+if($('batchCancel'))$('batchCancel').onclick=()=>{if(batchAbort){batchAbort.abort();batchAbort=null;$('batchCancel').hidden=true;$('status').textContent='Batch cancelled.'}}
 async function handleFiles(files){
 if(!files||!files.length)return
 if(files.length===1){$('batchBox').hidden=true;inspect(files[0]);return}
+if(batchAbort)batchAbort.abort()
+batchAbort=new AbortController()
+const signal=batchAbort.signal
 const fileList=Array.from(files)
-$('status').textContent=`Grouping ${fileList.length} files by size and checking duplicates…`
 $('batchBox').hidden=false;$('batchTable').textContent='Running batch analysis…'
+if($('batchProgress'))$('batchProgress').hidden=false
+if($('batchCancel'))$('batchCancel').hidden=false
+const hBar=$('batchHashBar'),hTxt=$('batchHashText'),aBar=$('batchAnalyzeBar'),aTxt=$('batchAnalyzeText')
+if(hBar)hBar.value=0;if(aBar)aBar.value=0
+if(hTxt)hTxt.textContent=`Hashing: grouping ${fileList.length} files…`
+if(aTxt)aTxt.textContent=`Analysis: waiting…`
 batchResults=[]
-const {fullHashes,dupFlags}=await detectBatchDuplicates(fileList)
+try{
+const {fullHashes,dupFlags}=await detectBatchDuplicates(fileList,(name,pct)=>{
+if(hTxt)hTxt.textContent=`Hashing ${name}: ${pct}%`
+if(hBar)hBar.value=pct
+},signal)
 let dups=0
 for(let i=0;i<fileList.length;i++){
+if(signal.aborted)throw new DOMException('Cancelled','AbortError')
 let f=fileList[i]
-$('status').textContent=`Analyzing ${i+1}/${fileList.length}: ${f.name}…`
-let fh=fullHashes.get(f)||await sha256Hex(await f.arrayBuffer())
+let fh=fullHashes.get(f)
+if(!fh){
+fh=await sha256File(f,pct=>{
+if(hTxt)hTxt.textContent=`Hashing ${i+1}/${fileList.length} (${f.name}): ${pct}%`
+if(hBar)hBar.value=Math.round(((i+pct/100)/fileList.length)*100)
+},signal)
+}else{
+if(hTxt)hTxt.textContent=`Hashing ${i+1}/${fileList.length} (cached)`
+if(hBar)hBar.value=Math.round(((i+1)/fileList.length)*100)
+}
 let isDup=Boolean(dupFlags.get(f))
 if(isDup)dups++
+if(aTxt)aTxt.textContent=`Analysis ${i+1}/${fileList.length}: ${f.name}`
+if(aBar)aBar.value=Math.round((i/fileList.length)*100)
 let row={name:f.name,bytes:f.size,sha256:fh,duplicate:isDup,type:'—',risk:'—',findings:0,status:`Skipped (over ${window.__FILEDNA__.maxUploadLabel})`,file:f}
 if(f.size<=window.__FILEDNA__.maxUpload){
 try{
-let r=await fetch('/api',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'X-Name':encodeURIComponent(f.name)},body:f})
+let r=await fetch('/api',{method:'POST',headers:{'X-FileDNA':window.__FILEDNA__.token,'X-Name':encodeURIComponent(f.name)},body:f,signal})
 let d=await r.json()
 if(!r.ok)throw Error(d.error||'HTTP '+r.status)
 row.type=d.Overview?.detected||'Unknown'
 row.risk=d.Summary?.overall_risk||'none'
 row.findings=d.Summary?.total||0
 row.status=isDup?'Duplicate':'Analyzed'
-}catch(e){row.status='Error: '+e.message}
+}catch(e){
+if(e.name==='AbortError')throw e
+row.status='Error: '+e.message
+}
 }
 batchResults.push(row)
-}
 renderBatchTable()
-$('status').textContent=`Batch complete: ${fileList.length} files (${dups} duplicate${dups===1?'':'s'} confirmed via full SHA-256).`
+if(aBar)aBar.value=Math.round(((i+1)/fileList.length)*100)
+}
+if(hTxt)hTxt.textContent='Hashing: complete';if(hBar)hBar.value=100
+if(aTxt)aTxt.textContent='Analysis: complete';if(aBar)aBar.value=100
+$('status').textContent=`Batch complete: ${fileList.length} files (${dups} duplicate${dups===1?'':'s'} confirmed via incremental SHA-256).`
+}catch(e){
+if(e.name==='AbortError'){$('status').textContent=`Batch cancelled (${batchResults.length}/${fileList.length} completed).`}
+else{$('status').textContent='Batch error: '+e.message}
+}finally{
+batchAbort=null
+if($('batchCancel'))$('batchCancel').hidden=true
+}
 $('batchJson').onclick=()=>{let a=document.createElement('a');a.download='filedna-batch.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(batchResults.map(({file,...rest})=>rest),null,2)],{type:'application/json'}));a.click()}
 $('batchCsv').onclick=()=>{let lines=['name,status,type,risk,findings,bytes,sha256',...batchResults.map(r=>[r.name,r.status,r.type,r.risk,r.findings,r.bytes,r.sha256].map(x=>`"${String(x).replace(/"/g,'""')}"`).join(','))];let a=document.createElement('a');a.download='filedna-batch.csv';a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.click()}
 }
@@ -907,7 +1017,7 @@ if(!navigator.onLine){$('status').textContent='Offline mode: in-browser image to
 else if($('status').textContent.startsWith('Offline mode:')){$('status').textContent=''}
 }
 window.addEventListener('online',updateOnlineState);window.addEventListener('offline',updateOnlineState);updateOnlineState();
-if($('modeBadge'))$('modeBadge').textContent='v1.0 · '+(window.__FILEDNA__.localMode?'LOCAL':'CLOUD');
+if($('modeBadge'))$('modeBadge').textContent='v'+(window.__FILEDNA__.version||'1.0.0')+' · '+(window.__FILEDNA__.localMode?'LOCAL':'CLOUD');
 $('trySample').onclick=()=>{
 let sample=new File(['FileDNA Sample Artifact\nhttps://example.com/indicator\nUser-Agent: FileDNA/1.0\n'], 'sample_artifact.txt', {type:'text/plain'});
 inspect(sample);

@@ -10,6 +10,7 @@ PKG = ROOT / "src" / "filedna"
 if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
+from src.filedna import __version__  # noqa: E402
 from src.filedna.decoders import compare_files, export_html_report, inspect  # noqa: E402
 from src.filedna.core.http_common import VERCEL_MAX_UPLOAD, fetch_https, parse_multipart_compare, safe_name, validate_content_length, validate_extraction  # noqa: E402
 
@@ -18,6 +19,7 @@ PAGE = (
     (PKG / "dashboard.html")
     .read_text(encoding="utf-8")
     .replace("__TOKEN__", TOKEN)
+    .replace("__VERSION__", __version__)
     .replace("__MAX_UPLOAD__", str(VERCEL_MAX_UPLOAD))
     .replace("__MAX_UPLOAD_LABEL__", f"{VERCEL_MAX_UPLOAD // (1024 ** 2)} MiB")
     .replace("__LOCAL_MODE__", "false")

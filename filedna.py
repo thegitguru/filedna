@@ -7,6 +7,7 @@ _PKG_DIR = str(Path(__file__).resolve().parent / "src" / "filedna")
 if _PKG_DIR not in sys.path:
     sys.path.insert(0, _PKG_DIR)
 
+from src.filedna import __version__
 from src.filedna.analyzers.checks import entropy, hashes, identify
 from src.filedna.decoders import compare_files, export_html_report, inspect
 from src.filedna.services.server import launch, server
@@ -97,6 +98,7 @@ def _print_report(rep):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="filedna", description="FileDNA static file inspector & dashboard")
+    parser.add_argument("--version", action="version", version=f"filedna {__version__}")
     sub = parser.add_subparsers(dest="cmd")
 
     p_an = sub.add_parser("analyze", help="Analyze a single file")

@@ -136,9 +136,9 @@ def server():
                 return self.send_error(404)
             path = urlsplit(self.path).path
             if path == "/manifest.json":
-                return self.reply(Path(__file__).with_name("manifest.json").read_bytes(), mime="application/json")
+                return self.reply((Path(__file__).resolve().parent.parent / "manifest.json").read_bytes(), mime="application/json")
             if path == "/sw.js":
-                return self.reply(Path(__file__).with_name("sw.js").read_bytes(), mime="application/javascript")
+                return self.reply((Path(__file__).resolve().parent.parent / "sw.js").read_bytes(), mime="application/javascript")
             if path == "/web/css/styles.css":
                 return self.reply((Path(__file__).resolve().parent.parent / "web" / "css" / "styles.css").read_bytes(), mime="text/css")
             if path == "/web/js/app.js":

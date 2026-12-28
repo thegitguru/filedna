@@ -7,16 +7,101 @@ on:
     branches: [ main ]
 
 jobs:
-  test:
+  test-minimal:
+    name: Minimal (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+        python-version: [ "3.11", "3.12", "3.13" ]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.14"
+            experimental: true
+    continue-on-error: ${{ matrix.experimental || false }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          allow-prereleases: ${{ matrix.experimental || false }}
+      - name: Install minimal core dependencies
+        run: python -m pip install --upgrade pip && pip install -e .
+      - name: Syntax check
+        run: python -m py_compile filedna.py api/index.py src/filedna/services/server.py src/filedna/core/http_common.py
+      - name: CLI version check
+        run: python filedna.py --version
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  test-full:
+    name: Full forensics & reports (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [ "3.11", "3.13" ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install full forensic dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[forensics]"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Report generation smoke test (JSON + HTML)
+        run: python filedna.py analyze examples/sample_artifact.txt --json --html report_smoke.html && test -s report_smoke.html
+
+  browser-smoke:
+    name: Frontend syntax & HTTP smoke test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-      - name: Syntax check
-        run: python -m py_compile filedna.py api/index.py src/filedna/services/server.py src/filedna/core/http_common.py
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install core dependencies
+        run: pip install -e .
+      - name: Check JS syntax
+        run: |
+          node --check src/filedna/web/js/app.js
+          node --check src/filedna/sw.js
+          node --check src/filedna/web/workers/search.worker.js
+          node --check src/filedna/web/workers/entropy.worker.js
+      - name: HTTP endpoint smoke test
+        run: |
+          python -c "
+          import http.client, threading
+          from src.filedna.services.server import server
+          srv = server()
+          t = threading.Thread(target=srv.serve_forever, daemon=True)
+          t.start()
+          for path, mime in [('/', 'text/html'), ('/manifest.json', 'application/json'), ('/sw.js', 'javascript'), ('/web/css/styles.css', 'text/css'), ('/web/js/app.js', 'javascript'), ('/web/workers/search.worker.js', 'javascript'), ('/web/workers/entropy.worker.js', 'javascript'), ('/api/rules', 'application/json')]:
+              conn = http.client.HTTPConnection('127.0.0.1', srv.server_port, timeout=5)
+              conn.request('GET', path, headers={'Host': srv.host})
+              r = conn.getresponse()
+              body = r.read()
+              ct = r.getheader('Content-Type', '')
+              conn.close()
+              assert r.status == 200, f'{path} returned {r.status}'
+              assert mime in ct, f'{path} expected {mime}, got {ct}'
+              assert len(body) > 0, f'{path} returned empty body'
+          srv.shutdown()
+          print('All HTTP smoke checks passed')
+          "
+
+  build:
+    name: Package build verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: python -m pip install --upgrade pip build && python -m build

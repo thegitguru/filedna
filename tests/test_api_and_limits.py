@@ -45,6 +45,12 @@ class TestHttpCommon(unittest.TestCase):
         self.assertEqual((na, da), ("a.bin", b"\x00\x01"))
         self.assertEqual((nb, db), ("b.bin", b"\x02\x03"))
 
+    def test_api_index_import_and_rules_dir(self):
+        sys.path.insert(0, str(ROOT))
+        import api.index as idx
+        self.assertTrue((idx.ROOT / "rules").is_dir())
+        self.assertTrue(hasattr(idx, "handler"))
+
 
 if __name__ == "__main__":
     unittest.main()

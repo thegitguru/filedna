@@ -116,8 +116,9 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=card><h3>Public Image URL</h3><p style="margin:0;font-size:12px">Tries direct browser fetch first (source site sees your IP), then falls back to server-side HTTPS fetch via <code>/api/fetch-url</code> (server IP connects to source site).</p>
 <div class=row style="gap:6px"><input type=url id=fetch placeholder="https://…" style="flex:1;min-width:160px" aria-label="Public image URL"><button id=getURL>Fetch</button></div><div id=candidates></div></div>
 </div>
-<footer>Static file forensics &amp; metadata inspection. No saved history. Prohibited: CSAM / child erotica.</footer></section>
+<footer>Static file forensics &amp; metadata inspection. No server-side history; optional case notes are stored locally in your browser. Prohibited: CSAM / child erotica.</footer></section>
 <div role=status id=status></div>
+<div id=batchBox class=box hidden style="max-width:1200px;margin:10px auto"><div class=row><strong>Batch Analysis Results</strong><div class=row><button id=batchCsv>Export CSV</button><button id=batchJson class=blue>Export JSON</button></div></div><div id=batchTable style="overflow:auto;margin-top:8px"></div></div>
 <div id=uploadProgress hidden style="max-width:520px;margin:8px auto;text-align:center"><progress id=upBar max=100 value=0 style="width:100%"></progress><div class=row style="justify-content:center;margin-top:6px"><span id=upText style="font-size:12px">Uploading…</span><button id=cancelUpload>Cancel</button></div></div>
 <section hidden id=report>
 <div class=row><button id=reset>← New file</button><div class=row><a id=vtLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">VirusTotal ↗</a><a id=mbLink target=_blank rel=noreferrer style="font-size:12px;padding:6px 10px;border:1px solid #334155;border-radius:5px;background:#1e293b;text-decoration:none">MalwareBazaar ↗</a><button id=saveStix>Export STIX 2.1</button><button id=printPdf>Print / PDF</button><button id=saveHtml>Export HTML</button><button id=save class=blue>Export JSON</button></div></div>
@@ -143,7 +144,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <input type=search id=find placeholder="Filter report sections by keyword, value or hash" aria-label="Filter report">
 <input type=text id=rxTest placeholder="Live regex test (e.g. https?://\S+)" style="width:220px"><button id=rxBtn>Test regex</button>
 </div><div id=rxOut style="font:12px monospace;color:#38bdf8;margin-bottom:8px"></div><div id=toast role=status></div><p id=none hidden>No matching sections. Try a different keyword.</p><div id=sections class=cards></div>
-<div class=box id=caseBox><strong>Case / Evidence Notes &amp; Integrity</strong><div class=row style="margin-top:8px"><input id=verifyHash placeholder="Verify SHA-256 or SHA-1..." style="flex:1;min-width:220px"><span id=verifyOut style="font:12px monospace"></span></div><div class=row style="margin-top:8px"><input id=caseId placeholder="Case ID (e.g. INC-2026-01)" style="width:200px"><input id=caseTags placeholder="Tags (comma-separated)" style="width:220px"><input id=caseNotes placeholder="Analyst notes..." style="flex:1;min-width:200px"></div></div>
+<div class=box id=caseBox><strong>Case / Evidence Notes &amp; Integrity</strong><div class=row style="margin-top:8px"><label style="font-size:12px"><input type=checkbox id=casePersist> Save case notes locally in browser</label><button id=clearSavedCases>Clear Saved Data</button></div><div class=row style="margin-top:8px"><input id=verifyHash placeholder="Verify SHA-256 or SHA-1..." style="flex:1;min-width:220px"><span id=verifyOut style="font:12px monospace"></span></div><div class=row style="margin-top:8px"><input id=caseId placeholder="Case ID (e.g. INC-2026-01)" style="width:200px"><input id=caseTags placeholder="Tags (comma-separated)" style="width:220px"><input id=caseNotes placeholder="Analyst notes..." style="flex:1;min-width:200px"></div></div>
 <div class=box id=raw><h2>Raw bytes</h2><div class=row><button id=prev>Previous</button><label>Offset <input id=offset type=number min=0 value=0></label><button id=go>Go</button><button id=next>Next</button><input id=hexSearch placeholder="Find ASCII or hex (e.g. 4D5A)" style="width:210px"><button id=hexFindBtn>Find</button></div><pre id=hex></pre><div id=range></div></div>
 <footer>Reports may contain personal information. Review before sharing.</footer></section></main>
 <nav id=mobileNav style="display:none;position:fixed;bottom:0;left:0;right:0;background:var(--surface2);border-top:1px solid var(--border);padding:6px 12px;justify-content:space-around;z-index:20"><button onclick="window.scrollTo({top:0,behavior:'smooth'})">Top</button><button onclick="$('execSummary')?.scrollIntoView({behavior:'smooth'})">Summary</button><button onclick="$('sections')?.scrollIntoView({behavior:'smooth'})">Findings</button><button onclick="$('raw')?.scrollIntoView({behavior:'smooth'})">Hex</button></nav>
@@ -594,7 +595,7 @@ let list=$('yaraList')
 try{
 let res=await apiFetch('/api/rules',{headers:{'Accept':'application/json'}},list)
 let ct=res.headers.get('content-type')||''
-if(!ct.includes('application/json')){list.replaceChildren();el(list,'div','Unexpected response format.');return}
+if(!ct.includes('application/json')){list.replaceChildren();el(list,'div','YARA rules unavailable in this environment.');return}
 let d=await res.json();list.replaceChildren()
 if(!(d.rules||[]).length){el(list,'div','No rules found.');return}
 for(let rule of d.rules){let item=el(list,'div','');el(item,'strong',rule.name)}
@@ -730,22 +731,57 @@ $('bars').onclick=e=>{
 let idx=[...$('bars').children].indexOf(e.target);
 if(idx>=0&&source){let off=Math.floor((idx/64)*source.size);$('offset').value=off;page(off);$('raw').scrollIntoView({behavior:'smooth'})}
 };
+async function sha256Hex(buf){
+return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf))).map(b=>b.toString(16).padStart(2,'0')).join('')
+}
+let batchResults=[];
 async function handleFiles(files){
 if(!files||!files.length)return
-if(files.length===1){inspect(files[0]);return}
-$('status').textContent=`Hashing ${files.length} files for batch triage & duplicate detection…`
-let seen=new Map(),dups=0
+if(files.length===1){$('batchBox').hidden=true;inspect(files[0]);return}
+$('status').textContent=`Analyzing ${files.length} files…`
+$('batchBox').hidden=false;$('batchTable').textContent='Running batch analysis…'
+batchResults=[]
+let bySize=new Map(),hashMap=new Map(),dups=0
+for(let f of files){let g=bySize.get(f.size)||[];g.push(f);bySize.set(f.size,g)}
 for(let f of files){
-let buf=await f.slice(0,Math.min(f.size,4*1024*1024)).arrayBuffer()
-let h=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf))).map(b=>b.toString(16).padStart(2,'0')).join('')
-if(seen.has(h))dups++
-else seen.set(h,f.name)
+let fh=await sha256Hex(await f.arrayBuffer())
+let isDup=hashMap.has(fh)
+if(isDup)dups++;else hashMap.set(fh,f.name)
+let row={name:f.name,bytes:f.size,sha256:fh,duplicate:isDup,type:'—',risk:'—',findings:0,status:'Skipped (over __MAX_UPLOAD_LABEL__)',file:f}
+if(f.size<=__MAX_UPLOAD__){
+try{
+let r=await fetch('/api',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','X-Name':encodeURIComponent(f.name)},body:f})
+let d=await r.json()
+if(!r.ok)throw Error(d.error||'HTTP '+r.status)
+row.type=d.Overview?.detected||'Unknown'
+row.risk=d.Summary?.overall_risk||'none'
+row.findings=d.Summary?.total||0
+row.status=isDup?'Duplicate':'Analyzed'
+}catch(e){row.status='Error: '+e.message}
 }
-$('status').textContent=`Batch: ${files.length} files (${dups} duplicate${dups===1?'':'s'} detected). Inspecting ${files[0].name}…`
-inspect(files[0])
+batchResults.push(row)
 }
+let tbl=document.createElement('table');tbl.style.cssText='width:100%;border-collapse:collapse;font-size:12px'
+let hdr=tbl.insertRow();for(let h of ['File','Status','Type','Risk','Findings','SHA-256','Action']){let th=document.createElement('th');th.textContent=h;th.style.cssText='text-align:left;padding:6px;border-bottom:1px solid var(--border)';hdr.append(th)}
+for(let r of batchResults){
+let tr=tbl.insertRow()
+for(let v of [r.name,r.status,r.type,r.risk.toUpperCase(),String(r.findings),r.sha256.slice(0,16)+'…']){let td=tr.insertCell();td.textContent=v;td.style.cssText='padding:6px;border-bottom:1px solid var(--border)'}
+let td=tr.insertCell();td.style.cssText='padding:6px;border-bottom:1px solid var(--border)'
+let btn=document.createElement('button');btn.textContent='Inspect';btn.onclick=()=>inspect(r.file);td.append(btn)
+}
+$('batchTable').replaceChildren(tbl)
+$('status').textContent=`Batch complete: ${files.length} files (${dups} duplicate${dups===1?'':'s'}).`
+$('batchJson').onclick=()=>{let a=document.createElement('a');a.download='filedna-batch.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(batchResults.map(({file,...rest})=>rest),null,2)],{type:'application/json'}));a.click()}
+$('batchCsv').onclick=()=>{let lines=['name,status,type,risk,findings,bytes,sha256',...batchResults.map(r=>[r.name,r.status,r.type,r.risk,r.findings,r.bytes,r.sha256].map(x=>`"${String(x).replace(/"/g,'""')}"`).join(','))];let a=document.createElement('a');a.download='filedna-batch.csv';a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.click()}
+}
+$('clearSavedCases').onclick=()=>{
+for(let k of Object.keys(localStorage)){if(k.startsWith('filedna_case_'))localStorage.removeItem(k)}
+$('caseId').value='';$('caseTags').value='';$('caseNotes').value='';
+$('toast').textContent='Cleared all locally saved case notes.'
+};
 for(let id of ['caseId','caseTags','caseNotes']){
 $(id).addEventListener('input',()=>{
+if(!$('casePersist').checked)return
 let key=data?.Hashes?.sha256;if(!key)return
 localStorage.setItem('filedna_case_'+key,JSON.stringify({id:$('caseId').value,tags:$('caseTags').value,notes:$('caseNotes').value}))
 })
@@ -765,5 +801,10 @@ if($('reset'))$('reset').textContent=t.reset;
 const savedLang=localStorage.getItem('filedna_lang')||'en';
 $('langSel').value=savedLang;applyLang(savedLang);
 $('langSel').onchange=e=>{localStorage.setItem('filedna_lang',e.target.value);applyLang(e.target.value)};
+function updateOnlineState(){
+if(!navigator.onLine){$('status').textContent='Offline mode: in-browser image tools, hex/regex search, and checksum verification remain available; backend inspection requires a connection.'}
+else if($('status').textContent.startsWith('Offline mode:')){$('status').textContent=''}
+}
+window.addEventListener('online',updateOnlineState);window.addEventListener('offline',updateOnlineState);updateOnlineState();
 window.addEventListener('DOMContentLoaded',()=>setTimeout(()=>$('boot')?.classList.add('done'),650))
 </script></html>

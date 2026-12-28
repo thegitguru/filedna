@@ -45,7 +45,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; connect-src 'self' https:; img-src blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; manifest-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; connect-src 'self' https:; img-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; manifest-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
         )
         if extra_headers:
             for k, v in extra_headers.items():
@@ -62,6 +62,8 @@ class handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self._route_path()
+        if path in ("/favicon.svg", "/favicon.ico"):
+            return self.reply((PKG / "web" / "favicon.svg").read_bytes(), mime="image/svg+xml")
         if path == "/manifest.json":
             return self.reply((PKG / "manifest.json").read_bytes(), mime="application/json")
         if path == "/sw.js":

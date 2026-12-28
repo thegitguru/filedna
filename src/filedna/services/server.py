@@ -123,7 +123,7 @@ def server(host=None, port=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; connect-src 'self' https:; img-src blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; manifest-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
+                "default-src 'none'; connect-src 'self' https:; img-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; manifest-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
             )
             if mime == "image/png":
                 self.send_header("X-Note", self.note.encode("ascii", "replace").decode())
@@ -139,6 +139,8 @@ def server(host=None, port=None):
                 return self.reply(json.dumps({"status": "ok", "version": __version__}).encode())
             if self.headers.get("Host") != self.server.host:
                 return self.send_error(404)
+            if path in ("/favicon.svg", "/favicon.ico"):
+                return self.reply((Path(__file__).resolve().parent.parent / "web" / "favicon.svg").read_bytes(), mime="image/svg+xml")
             if path == "/manifest.json":
                 return self.reply((Path(__file__).resolve().parent.parent / "manifest.json").read_bytes(), mime="application/json")
             if path == "/sw.js":

@@ -51,7 +51,14 @@ footer{text-align:center;color:#64748b;font-size:11.5px;margin:14px 0;font-famil
 #bars div:hover{background:#22d3ee}
 #about{font-size:11.5px;color:#64748b;margin:6px 0}
 input[type=file]{display:none}
+#boot{position:fixed;inset:0;background:#0b0f17;z-index:50;display:grid;place-items:center;transition:opacity .35s ease}
+#boot.done{opacity:0;pointer-events:none}
+.scanbox{text-align:center;font-family:ui-monospace,Consolas,monospace;color:#38bdf8;font-size:12px;letter-spacing:1.5px}
+.scanbar{width:220px;height:3px;background:#1e293b;border-radius:3px;overflow:hidden;margin:10px auto 0}
+.scanbar i{display:block;height:100%;width:45%;background:#38bdf8;animation:scan 0.9s ease-in-out infinite}
+@keyframes scan{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 </style>
+<div id=boot><div class=scanbox>FILEDNA // INITIALIZING FORENSIC WORKBENCH<div class=scanbar><i></i></div></div></div>
 <header><b>File<span>DNA</span> // FORENSIC</b></header>
 <style>
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
@@ -480,4 +487,5 @@ for(let m of txt.matchAll(rx)){hits.push('0x'+m.index.toString(16)+': '+m[0].sli
 $('rxOut').textContent=hits.length?hits.join(' | '):'No regex matches.'
 }catch(e){$('rxOut').textContent='Invalid regex: '+e.message}
 }
+window.addEventListener('DOMContentLoaded',()=>setTimeout(()=>$('boot')?.classList.add('done'),650))
 </script></html>

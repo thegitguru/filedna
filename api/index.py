@@ -93,6 +93,8 @@ class handler(BaseHTTPRequestHandler):
                 )
             if path == "/api/scan-folder":
                 return self.reply(json.dumps({"error": "Folder scanning is only available in local mode."}).encode(), 403)
+            if path == "/api/rules":
+                return self.reply(json.dumps({"error": "Saving YARA rules is only available in local mode."}).encode(), 403)
             if path == "/api/fetch-url":
                 payload = json.loads(raw.decode("utf-8"))
                 url = payload.get("url", "")

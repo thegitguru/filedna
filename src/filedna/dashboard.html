@@ -475,7 +475,7 @@ for(let r of rows){
 $('scanCsv').onclick=()=>{let csv='file,type,bytes,entropy,risk,findings\n'+rows.map(r=>[r.relpath,r.detected,r.bytes,r.entropy,r.overall_risk,r.findings_count].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='filedna-scan.csv';a.click()}
 $('scanHtml').onclick=()=>{let doc='<!doctype html><meta charset=utf-8><title>FileDNA Folder Scan</title><style>body{font-family:system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px;text-align:left}</style><h1>FileDNA Folder Scan</h1>'+table.outerHTML;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download='filedna-scan.html';a.click()}
 }
-if(!__LOCAL_MODE__){$('scanFolderCard').style.display='none'}
+if(!__LOCAL_MODE__){$('scanFolderCard').style.display='none';$('yaraName').style.display='none';$('saveYara').style.display='none';$('yaraText').style.display='none'}
 $('runScan').onclick=async()=>{
 if(!__LOCAL_MODE__)return
 let p=$('folderPath').value.trim();if(!p)return
@@ -500,6 +500,7 @@ for(let rule of d.rules){let item=el(list,'div','');el(item,'strong',rule.name)}
 }
 $('loadYara').onclick=refreshYara
 $('saveYara').onclick=async()=>{
+if(!__LOCAL_MODE__)return
 let name=$('yaraName').value.trim()||'custom.yar',content=$('yaraText').value
 let res=await fetch('/api/rules',{method:'POST',headers:{'X-FileDNA':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({name,content})})
 if(res.ok)refreshYara()

@@ -701,7 +701,8 @@ def _parse_yara_rules_text(text):
             condition = None
         else:
             try:
-                condition = _parse_yara_condition(sec_cond.group(1), strings)
+                cond_clean = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", sec_cond.group(1), flags=re.S))
+                condition = _parse_yara_condition(cond_clean, strings)
             except ValueError as exc:
                 unsupported.append(str(exc))
                 condition = None

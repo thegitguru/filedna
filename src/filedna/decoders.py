@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 MAX_DECODER_OUTPUT_BYTES = 16 * 1024 ** 2
+MAX_PDF_EMBEDDED_BYTES = 4 * 1024 ** 2
 _DECODER_WAIT_INTERVAL = 0.1
 
 try:
@@ -477,7 +478,19 @@ def inspect_pdf(data, report, findings):
                         filename = str(file_names[index])
                         file_spec = file_names[index + 1].get_object()
                         embedded_stream = file_spec.get("/EF", {}).get("/F").get_object()
-                        raw = embedded_stream.get_data()
+                        raw = getattr(embedded_stream, "_data", None)
+                        if not isinstance(raw, bytes):
+                            warn(
+                                "PDF embedded file not inspected",
+                                f"Embedded PDF file '{filename[:120]}' had no bounded raw stream available.",
+                            )
+                            continue
+                        if len(raw) > MAX_PDF_EMBEDDED_BYTES:
+                            warn(
+                                "PDF embedded file truncated",
+                                f"Embedded PDF file '{filename[:120]}' exceeds the {MAX_PDF_EMBEDDED_BYTES // (1024 * 1024)} MiB inspection limit.",
+                            )
+                            continue
                         report.setdefault("PDF embedded files", []).append({
                             "filename": filename,
                             "size": len(raw),

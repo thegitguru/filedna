@@ -336,17 +336,53 @@ def _find_eof_offset(data, ftype):
     return -1
 
 
-def _zip_eocd_candidates(data, limit=64):
+def _zip_eocd_candidates(data):
     signature = b"PK\x05\x06"
     candidates = []
     cursor = len(data)
-    while len(candidates) < limit:
+    while True:
         position = data.rfind(signature, 0, cursor)
         if position < 0:
             break
+        if position + 22 <= len(data):
+            comment_size = int.from_bytes(data[position + 20:position + 22], "little")
+            comment_start = position + 22
+            comment_end = comment_start + comment_size
+            if comment_end > len(data):
+                cursor = position
+                continue
+            disk = int.from_bytes(data[position + 4:position + 6], "little")
+            central_disk = int.from_bytes(data[position + 6:position + 8], "little")
+            disk_entries = int.from_bytes(data[position + 8:position + 10], "little")
+            total_entries = int.from_bytes(data[position + 10:position + 12], "little")
+            central_size = int.from_bytes(data[position + 12:position + 16], "little")
+            central_offset = int.from_bytes(data[position + 16:position + 20], "little")
+            plausible = (
+                comment_end <= len(data)
+                and disk == 0
+                and central_disk == 0
+                and disk_entries == total_entries
+                and 0 < total_entries < 0xFFFF
+                and total_entries <= 2000
+                and central_size != 0xFFFFFFFF
+                and central_offset != 0xFFFFFFFF
+            )
+            if not plausible:
+                cursor = position
+                continue
         candidates.append(position)
         cursor = position
-    return candidates
+
+    filtered = []
+    comment_end = -1
+    for position in sorted(candidates):
+        if position < comment_end:
+            continue
+        filtered.append(position)
+        if position + 22 <= len(data):
+            size = int.from_bytes(data[position + 20:position + 22], "little")
+            comment_end = max(comment_end, position + 22 + size)
+    return sorted(filtered, reverse=True)
 
 
 def _validated_zip_end(data, start, end_candidates):
@@ -639,13 +675,7 @@ def _parse_yara_rules_text(text):
                         pattern = variants[0] if len(variants) == 1 else b"(?:" + b"|".join(variants) + b")"
                         strings[var] = re.compile(pattern, re.I if "nocase" in modifiers else 0)
                     elif regex:
-                        modifiers = set(regex.group(2).lower().split())
-                        if modifiers - {"ascii", "nocase"}:
-                            raise ValueError("Regular-expression modifier is unsupported.")
-                        strings[var] = re.compile(
-                            regex.group(1).encode("ascii"),
-                            re.I if "nocase" in modifiers else 0,
-                        )
+                        raise ValueError("Regular-expression strings are unsupported in the Python fallback.")
                     elif hex_string:
                         if hex_string.group(2).strip():
                             raise ValueError("Hex string modifiers are unsupported.")

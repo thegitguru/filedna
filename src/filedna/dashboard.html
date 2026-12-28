@@ -62,7 +62,7 @@ input[type=file]{display:none}
 @keyframes scan{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 </style>
 <div id=boot><div class=scanbox>FILEDNA // INITIALIZING FORENSIC WORKBENCH<div class=scanbar><i></i></div></div></div>
-<header><b>File<span>DNA</span> // FORENSIC</b><div class=row><button id=toggleTools aria-expanded=true>Tools</button><select id=langSel aria-label="Language"><option value=en>EN</option><option value=es>ES</option><option value=fr>FR</option></select><select id=themeSel aria-label="Appearance theme"><option value=dark>Dark</option><option value=light>Light</option><option value=system>System</option></select></div></header>
+<header><div class=row><b>File<span>DNA</span> // FORENSIC</b><small id=modeBadge>v1.0</small></div><div class=row><button id=toggleTools aria-expanded=true>Tools</button><select id=langSel aria-label="Language"><option value=en>EN</option><option value=es>ES</option><option value=fr>FR</option></select><select id=themeSel aria-label="Appearance theme"><option value=dark>Dark</option><option value=light>Light</option><option value=system>System</option></select></div></header>
 <style>
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 #toolbar{display:flex;align-items:center;gap:10px;margin:24px 0 14px;flex-wrap:wrap}
@@ -101,7 +101,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div class=cards id=toolsDrawer>
 <div class=card style="grid-column:1/-1;text-align:center">
 <div id=zone style="margin:0"><svg width="64" height="56" viewBox="0 0 96 86" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="48" cy="43" r="42" fill="#0f172a" stroke="none"/><path fill="#111827" d="M28 16H54L68 30V69H28Z"/><path d="M54 16V30H68M37 37H52M37 46H44M37 55H42"/><circle cx="61" cy="55" r="13" fill="#0f172a"/><path d="M71 65L82 76" stroke-width="5"/></svg>
-<h2>Drop a file here</h2><button id=pick class=blue>Choose file</button><input type=file id=file multiple><p style="margin:8px 0 0;font-size:12px">Any file type · Up to __MAX_UPLOAD_LABEL__</p></div>
+<h2>Drop a file here</h2><div class=row style="justify-content:center"><button id=pick class=blue>Choose file</button><button id=trySample>Try Sample File</button></div><input type=file id=file multiple><p style="margin:8px 0 0;font-size:12px">Any file type · Up to __MAX_UPLOAD_LABEL__</p></div>
 </div>
 <div class=card><h3>Compare Two Files</h3><p style="margin:0;font-size:12px">Inspect byte differences, metadata changes, and finding diffs.</p>
 <div class=row style="gap:6px"><button id=pickA>File A</button><input type=file id=fileA><span id=nameA style="font-size:12px;color:#94a3b8">None</span>
@@ -807,5 +807,10 @@ if(!navigator.onLine){$('status').textContent='Offline mode: in-browser image to
 else if($('status').textContent.startsWith('Offline mode:')){$('status').textContent=''}
 }
 window.addEventListener('online',updateOnlineState);window.addEventListener('offline',updateOnlineState);updateOnlineState();
+if($('modeBadge'))$('modeBadge').textContent='v1.0 · '+(__LOCAL_MODE__?'LOCAL':'CLOUD');
+$('trySample').onclick=()=>{
+let sample=new File(['FileDNA Sample Artifact\nhttps://example.com/indicator\nUser-Agent: FileDNA/1.0\n'], 'sample_artifact.txt', {type:'text/plain'});
+inspect(sample);
+};
 window.addEventListener('DOMContentLoaded',()=>setTimeout(()=>$('boot')?.classList.add('done'),650))
 </script></html>

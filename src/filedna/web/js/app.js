@@ -871,10 +871,31 @@ saveCaseRecord(data?.Hashes?.sha256,{id:$('caseId').value,tags:$('caseTags').val
 }
 function applyLang(l){
 let t=i18n[l]||i18n.en;
+let h1=$('home')?.querySelector('h1');if(h1)h1.textContent=t.tagline;
+let sub=$('home')?.querySelector('div>p');if(sub)sub.textContent=t.subtitle;
 let dz=$('zone')?.querySelector('h2');if(dz)dz.textContent=t.drop;
 if($('pick'))$('pick').textContent=t.choose;
+if($('trySample'))$('trySample').textContent=t.sample;
 if($('toggleTools'))$('toggleTools').textContent=t.tools;
 if($('reset'))$('reset').textContent=t.reset;
+if($('runCompare'))$('runCompare').textContent=t.compare;
+if($('runScan'))$('runScan').textContent=t.scan;
+if($('saveYara'))$('saveYara').textContent=t.save;
+if($('loadYara'))$('loadYara').textContent=t.refresh;
+if($('getURL'))$('getURL').textContent=t.fetch;
+if($('save'))$('save').textContent=t.exportJson;
+if($('saveHtml'))$('saveHtml').textContent=t.exportHtml;
+if($('printPdf'))$('printPdf').textContent=t.printPdf;
+if($('expand'))$('expand').textContent=t.expand;
+if($('jump'))$('jump').textContent=t.rawBytes;
+if($('find'))$('find').placeholder=t.filterPlaceholder;
+let rawH=$('raw')?.querySelector('h2');if(rawH)rawH.textContent=t.rawTitle;
+if($('prev'))$('prev').textContent=t.prev;
+if($('next'))$('next').textContent=t.next;
+if($('go'))$('go').textContent=t.go;
+if($('hexFindBtn'))$('hexFindBtn').textContent=t.find;
+if($('rxBtn'))$('rxBtn').textContent=t.testRegex;
+if($('cancelUpload'))$('cancelUpload').textContent=t.cancel;
 }
 const savedLang=localStorage.getItem('filedna_lang')||'en';
 $('langSel').value=savedLang;applyLang(savedLang);

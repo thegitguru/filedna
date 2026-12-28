@@ -97,3 +97,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 .tl-list{margin:8px 0 0;padding:0;list-style:none}.tl-item{display:grid;grid-template-columns:180px 1fr;gap:10px;padding:6px 0;border-top:1px solid var(--border);font-size:12px}.tl-ts{font-family:ui-monospace,Consolas,monospace;color:var(--accent)}
 .tree-item{margin:4px 0 4px 14px;font-size:12px;font-family:ui-monospace,Consolas,monospace}.tree-off{color:var(--accent);cursor:pointer;text-decoration:underline;background:none;border:none;padding:0;font:inherit}
 @media(max-width:650px){.tl-item{grid-template-columns:1fr;gap:2px}}
+.lang-sel{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:6px 10px;font:600 12.5px system-ui,-apple-system,sans-serif;cursor:pointer;transition:border-color .15s,background-color .15s}
+.lang-sel:hover{border-color:#38bdf8;background-color:#263349}
+.lang-sel:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.lang-sel option{background:#0f172a;color:#e2e8f0;padding:6px}

@@ -908,6 +908,25 @@ if($('go'))$('go').textContent=t.go;
 if($('hexFindBtn'))$('hexFindBtn').textContent=t.find;
 if($('rxBtn'))$('rxBtn').textContent=t.testRegex;
 if($('cancelUpload'))$('cancelUpload').textContent=t.cancel;
+if($('saveStix'))$('saveStix').textContent=t.exportStix;
+if($('batchCsv'))$('batchCsv').textContent=t.exportCsv;
+if($('batchJson'))$('batchJson').textContent=t.exportJson;
+if($('exportCases'))$('exportCases').textContent=t.exportCases;
+if($('importCasesBtn'))$('importCasesBtn').textContent=t.importCases;
+if($('clearSavedCases'))$('clearSavedCases').textContent=t.clearSaved;
+if($('exportView'))$('exportView').textContent=t.savePng;
+if($('toggle'))$('toggle').textContent=comparing?t.reset:t.compareOriginal;
+if($('stripMeta'))$('stripMeta').textContent=t.stripMeta;
+if($('pickA'))$('pickA').textContent=t.fileA;
+if($('pickB'))$('pickB').textContent=t.fileB;
+if($('sevFilters')){
+let sb=$('sevFilters').querySelectorAll('button');
+if(sb[0])sb[0].textContent=t.allSev;
+if(sb[1])sb[1].textContent=t.highSev;
+if(sb[2])sb[2].textContent=t.mediumSev;
+if(sb[3])sb[3].textContent=t.lowSev;
+}
+let yp=$('yaraCard')?.querySelector('p');if(yp)yp.textContent=window.__FILEDNA__.localMode?t.yaraDesc:t.yaraReadOnly;
 }
 const savedLang=localStorage.getItem('filedna_lang')||'en';
 $('langSel').value=savedLang;applyLang(savedLang);

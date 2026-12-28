@@ -302,7 +302,7 @@ def server(host=None, port=None):
 
                     result = inspect(raw, unquote(self.headers.get("X-Name", "file"))[:512], isolate=True)
                     body = json.dumps(result).encode()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - top-level HTTP boundary returns JSON error
                 return self.reply(json.dumps({"error": str(exc)}).encode(), 400)
             self.reply(body)
 

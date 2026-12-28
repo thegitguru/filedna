@@ -158,7 +158,7 @@ def main(argv=None):
                 with urllib.request.urlopen(url, timeout=10) as resp:
                     (rules_dir / fname).write_bytes(resp.read())
                 print(f"Updated {rules_dir / fname}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - per-rule network download failure is non-fatal
                 print(f"Failed {fname}: {exc}")
         return 0
     if args.cmd in (None, "dashboard"):

@@ -150,5 +150,5 @@ class handler(BaseHTTPRequestHandler):
                 return self.reply(png, mime="image/png", extra_headers={"X-Note": note.encode("ascii", "replace").decode()})
             result = inspect(raw, unquote(self.headers.get("X-Name", "file"))[:512], rules_dir=ROOT / "rules", isolate=False)
             self.reply(json.dumps(result).encode())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - top-level HTTP boundary returns JSON error
             self.reply(json.dumps({"error": str(exc)}).encode(), 400)

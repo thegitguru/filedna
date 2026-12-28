@@ -23,7 +23,7 @@ class TestV101Quality(unittest.TestCase):
         loc_dir = ROOT / "src" / "filedna" / "web" / "locales"
         langs = ["en", "es", "fr", "de", "pt", "hi", "ja", "zh", "ru"]
         en = json.loads((loc_dir / "en.json").read_text(encoding="utf-8"))
-        self.assertGreaterEqual(len(en), 29)
+        self.assertGreaterEqual(len(en), 55)
         for lang in langs:
             path = loc_dir / f"{lang}.json"
             self.assertTrue(path.is_file(), f"Missing locale {lang}.json")
